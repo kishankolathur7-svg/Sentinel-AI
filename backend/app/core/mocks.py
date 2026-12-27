@@ -1,0 +1,54 @@
+"""Stand-ins for my teammates' modules. NOT real AI: every answer says it is a mock.
+
+The API does not use these yet. They are here so each teammate can test their own part
+before the others are ready.
+"""
+
+from typing import Any
+from uuid import UUID
+
+from app.core.interfaces import (
+    EvaluationResult,
+    IntentPrediction,
+    LLMResponse,
+    PolicyDecision,
+    PolicyOutcome,
+    RetrievedChunk,
+    ToolCall,
+)
+from app.schemas.document import Document
+from app.schemas.task import Task
+
+
+class MockLLMGateway:
+    def generate(self, prompt: str) -> LLMResponse:
+        return LLMResponse(text="[mock] No language model was called.", model="mock", is_mock=True)
+
+
+class MockRetriever:
+    def search(self, owner_id: UUID, query: str, limit: int = 5) -> list[RetrievedChunk]:
+        return []
+
+
+class MockIntentClassifier:
+    def classify(self, request: str) -> IntentPrediction:
+        return IntentPrediction(intent="mock", confidence=0, is_mock=True)
+
+
+class MockPolicyEngine:
+    """Denies everything, so forgetting to add the real engine can never allow a tool."""
+
+    def check(self, call: ToolCall) -> PolicyDecision:
+        return PolicyDecision(outcome=PolicyOutcome.DENY, reason="[mock] No real policy engine yet")
+
+
+class MockOutputEvaluator:
+    """Fails everything, so an unchecked output is never treated as checked."""
+
+    def evaluate(self, task: Task, output: dict[str, Any]) -> EvaluationResult:
+        return EvaluationResult(passed=False, reasons=["[mock] No real evaluator yet"])
+
+
+class MockAgentRunner:
+    def run(self, task: Task, document: Document | None) -> dict[str, Any]:
+        return {"is_mock": True, "summary": "[mock] No agent worked on this task."}

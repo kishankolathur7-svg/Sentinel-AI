@@ -1,0 +1,192 @@
+# Sentinel AI
+
+An AI agent with audit logs. A user uploads a file and types a request. The system plans the work,
+checks policy before every tool, and records each step.
+
+**Week 1 status:** the foundation only. There is no AI yet. Tasks are saved as **mock** tasks and
+stay "Queued", because the worker is not built. Tasks, file details and logins disappear when the
+API restarts.
+
+## Start it with Docker (easiest)
+
+### 1. Install two programs
+
+- [Git](https://git-scm.com/downloads)
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/). On Windows, accept the
+  WSL 2 option if it asks, and restart your computer if it tells you to.
+
+Open Docker Desktop and wait until it says it is running.
+
+### 2. Get the code
+
+Open a terminal (on Windows: press Start, type `PowerShell`, press Enter).
+
+```bash
+git clone https://github.com/kishankolathur7-svg/Sentinel-AI.git
+```
+
+```bash
+cd Sentinel-AI
+```
+
+```bash
+git switch feature/fullstack
+```
+
+### 3. Create your settings file
+
+Windows PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+macOS or Linux:
+
+```bash
+cp .env.example .env
+```
+
+The copied values work as they are on your own computer. Never commit `.env`.
+
+### 4. Start
+
+```bash
+docker compose up --build
+```
+
+The first time takes a few minutes. Then open:
+
+- the app: <http://localhost:5173>
+- the API docs: <http://localhost:8000/docs>
+
+### 5. Try it
+
+1. Under **Development login**, choose Alice and select **Log in**.
+2. Select **New task**, choose a CSV file, type a question and select **Create task**.
+3. You see the task with the status **Queued** and the label **Mock**.
+4. Copy the page address, log out, log in as Bob and open that address. Bob sees "Task not found".
+
+Press `Ctrl+C` in the terminal to stop.
+
+## Start it without Docker (better for changing code)
+
+You need [Python](https://www.python.org/downloads/) 3.12 or 3.13 and
+[Node.js](https://nodejs.org/) 22 (22.22.2 or newer) or 24 (24.15 or newer). On Windows, tick **Add
+python.exe to PATH** in the Python installer.
+
+First do steps 2 and 3 above. Stop Docker if it is running, because both use the same ports.
+
+### Terminal 1: the API
+
+Run these in the `Sentinel-AI` folder. Windows PowerShell:
+
+```powershell
+py -3 -m venv .venv
+```
+
+```powershell
+.venv\Scripts\python -m pip install -r backend/requirements-dev.txt
+```
+
+```powershell
+.venv\Scripts\python -m uvicorn app.main:create_app --factory --app-dir backend --reload
+```
+
+macOS or Linux:
+
+```bash
+python3 -m venv .venv
+```
+
+```bash
+.venv/bin/python -m pip install -r backend/requirements-dev.txt
+```
+
+```bash
+.venv/bin/python -m uvicorn app.main:create_app --factory --app-dir backend --reload
+```
+
+### Terminal 2: the frontend
+
+Open a second terminal in the `Sentinel-AI` folder.
+
+```bash
+cd frontend
+```
+
+```bash
+npm ci
+```
+
+```bash
+npm run dev
+```
+
+Open <http://localhost:5173>. Saving a backend file restarts the API, so you will need to log in
+again.
+
+## Run the checks
+
+Backend, in the main folder (on Windows use `.venv\Scripts\python` instead of `.venv/bin/python`):
+
+```bash
+.venv/bin/python -m pytest
+```
+
+```bash
+.venv/bin/python -m ruff check .
+```
+
+```bash
+.venv/bin/python -m ruff format --check .
+```
+
+Frontend, in the `frontend` folder:
+
+```bash
+npm run lint
+```
+
+```bash
+npm run build
+```
+
+```bash
+npm test
+```
+
+GitHub Actions runs the same checks on every pull request.
+
+## If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| `Copy .env.example to .env first` or `.env not found` | Do step 3 |
+| `Nobody could log in` when the API starts | `.env` is missing or not in the main folder. Do step 3. |
+| `port is already allocated` or `address already in use` | Another program uses port 5173, 8000 or 5432. Close it, or stop the other way of running this project. |
+| "The server did not answer" in the app | The API is not running. Look at its terminal for an error. |
+| "Your login has ended" | The API restarted. Log in again. |
+| PowerShell blocks `npm` with a "scripts is disabled" message | Type `npm.cmd` instead of `npm` |
+| The database refuses a changed password | The old one is saved. `docker compose down --volumes` deletes the local database and uploads, then start again. |
+
+## Where things are
+
+| Folder | Owner | What it holds |
+|---|---|---|
+| `frontend/` | P1 | The website |
+| `backend/app/api`, `auth`, `core`, `schemas` | P1 | API, login checks, settings, shared contracts |
+| `backend/app/llm`, `prompts`, `rag` | P2 | Language model, prompts, document search |
+| `backend/app/data`, `database`, `ml`, `nlp`, `audit`, `backend/migrations`, `datasets` | P3 | Data, models, audit storage |
+| `backend/app/safety`, `evaluation` | P4 | Policy, approvals, output checks |
+| `backend/app/agents`, `tools`, `workflows`, `worker/` | P5 | Agent, tools, worker |
+| `tests/` | Everyone | Backend tests |
+
+- [API contract](docs/api-contract.md): what the frontend and API agree on
+- `backend/app/core/interfaces.py`: what P1 expects from each teammate's code
+
+## Before using this in production
+
+Set `APP_ENV=production`, `DEV_AUTH_ENABLED=false`, `AUTH_JWKS_URL` and `AUTH_ISSUER`. The API
+refuses to start if development login is on in production. The Supabase project must use
+asymmetric JWT signing keys (ES256 or RS256); the older shared-secret tokens are not accepted.

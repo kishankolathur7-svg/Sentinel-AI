@@ -1,0 +1,94 @@
+"""In-memory repositories for development and tests. All data is lost on restart."""
+
+from pathlib import Path
+from threading import Lock
+from uuid import UUID
+
+from app.core.repositories import IdempotencyConflictError, TaskPosition
+from app.schemas.audit import AuditEvent
+from app.schemas.document import Document
+from app.schemas.task import Task, TaskStatus
+
+
+class InMemoryDocumentRepository:
+    def __init__(self) -> None:
+        self._documents: dict[UUID, Document] = {}
+
+    def add(self, document: Document) -> None:
+        self._documents[document.id] = document
+
+    def get(self, document_id: UUID, owner_id: UUID) -> Document | None:
+        document = self._documents.get(document_id)
+        return document if document and document.owner_id == owner_id else None
+
+
+class InMemoryTaskRepository:
+    def __init__(self) -> None:
+        self._tasks: dict[UUID, Task] = {}
+        self._task_ids_by_key: dict[tuple[UUID, str], UUID] = {}
+        # FastAPI runs requests in several threads, so only one may create at a time.
+        self._lock = Lock()
+
+    def create(self, task: Task, idempotency_key: str) -> tuple[Task, bool]:
+        key = (task.owner_id, idempotency_key)
+        with self._lock:
+            existing_id = self._task_ids_by_key.get(key)
+            if existing_id is None:
+                self._tasks[task.id] = task
+                self._task_ids_by_key[key] = task.id
+                return task, True
+
+            existing = self._tasks[existing_id]
+            same_data = (existing.request, existing.document_id) == (task.request, task.document_id)
+            if not same_data:
+                raise IdempotencyConflictError
+            return existing, False
+
+    def get(self, task_id: UUID, owner_id: UUID) -> Task | None:
+        task = self._tasks.get(task_id)
+        return task if task and task.owner_id == owner_id else None
+
+    def list(
+        self,
+        owner_id: UUID,
+        *,
+        status: TaskStatus | None,
+        after: TaskPosition | None,
+        limit: int,
+    ) -> list[Task]:
+        with self._lock:
+            tasks = list(self._tasks.values())
+        matches = [
+            task
+            for task in tasks
+            if task.owner_id == owner_id
+            and (status is None or task.status == status)
+            and (after is None or (task.created_at, task.id) < after)
+        ]
+        matches.sort(key=lambda task: (task.created_at, task.id), reverse=True)
+        return matches[:limit]
+
+
+class InMemoryAuditRepository:
+    def __init__(self) -> None:
+        self._events: list[AuditEvent] = []
+
+    def add(self, event: AuditEvent) -> None:
+        self._events.append(event)
+
+    def list_for_task(self, task_id: UUID) -> list[AuditEvent]:
+        return [event for event in self._events if event.task_id == task_id]
+
+
+class LocalFileStorage:
+    """Saves uploads in a folder on this computer."""
+
+    def __init__(self, folder: Path) -> None:
+        self._folder = folder
+
+    def save(self, document_id: UUID, content: bytes) -> None:
+        self._folder.mkdir(parents=True, exist_ok=True)
+        (self._folder / str(document_id)).write_bytes(content)
+
+    def read(self, document_id: UUID) -> bytes:
+        return (self._folder / str(document_id)).read_bytes()

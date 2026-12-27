@@ -1,0 +1,55 @@
+# For local development. Ports are open only to your own computer (127.0.0.1).
+name: sentinel-ai
+
+services:
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:5173:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    build: ./backend
+    env_file: .env
+    environment:
+      # Inside Docker the database is called "db", not "localhost".
+      DATABASE_URL: postgresql+psycopg://sentinel:${POSTGRES_PASSWORD}@db:5432/sentinel
+      ARTIFACT_ROOT: /srv/uploads
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - uploads:/srv/uploads
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # PostgreSQL with pgvector. The API does not use it yet: P3 adds the tables and
+  # turns the extension on in a migration.
+  db:
+    image: pgvector/pgvector:0.8.1-pg17
+    environment:
+      POSTGRES_USER: sentinel
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env first}
+      POSTGRES_DB: sentinel
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sentinel -d sentinel"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # PLACEHOLDER: P5 will add the worker here. It will need the same .env values, the
+  # database and the "uploads" volume.
+  # worker:
+  #   build: ./worker
+
+volumes:
+  db-data:
+  uploads:
