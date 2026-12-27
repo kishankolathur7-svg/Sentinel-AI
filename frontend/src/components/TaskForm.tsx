@@ -1,0 +1,129 @@
+import { useRef, useState, type FormEvent } from 'react'
+import { api } from '../services/api'
+import type { Document, Task } from '../types/api'
+import { ErrorMessage } from './Feedback'
+
+const MAX_FILE_BYTES = 10 * 1024 * 1024
+const MAX_REQUEST_LENGTH = 4000
+
+/** Quick checks for fast feedback. The API checks everything again. */
+function findFileProblem(file: File | null): string | null {
+  if (!file) return null
+  if (!/\.(csv|pdf|txt)$/i.test(file.name)) return 'Choose a CSV, PDF or TXT file.'
+  if (file.size > MAX_FILE_BYTES) return 'Choose a file of 10 MB or less.'
+  if (file.size === 0) return 'This file is empty. Choose another one.'
+  return null
+}
+
+function findRequestProblem(request: string): string | null {
+  if (!request) return 'Type what you want to find out.'
+  if (request.length > MAX_REQUEST_LENGTH) return `Use ${MAX_REQUEST_LENGTH} characters or fewer.`
+  return null
+}
+
+export function TaskForm({ onCreated }: { onCreated: (task: Task) => void }) {
+  const [request, setRequest] = useState('')
+  const [file, setFile] = useState<File | null>(null)
+  const [problems, setProblems] = useState<{ file: string | null; request: string | null }>({
+    file: null,
+    request: null,
+  })
+  const [error, setError] = useState<Error | null>(null)
+  const [sending, setSending] = useState(false)
+
+  const fileInput = useRef<HTMLInputElement>(null)
+  const requestInput = useRef<HTMLTextAreaElement>(null)
+  // Remembered so that trying again neither uploads the file twice nor creates a second task.
+  const uploaded = useRef<{ file: File; document: Document } | null>(null)
+  const attempt = useRef<{ body: string; key: string } | null>(null)
+
+  async function send() {
+    let documentId: string | null = null
+    if (file) {
+      if (uploaded.current?.file !== file) {
+        uploaded.current = { file, document: await api.uploadDocument(file) }
+      }
+      documentId = uploaded.current.document.id
+    }
+
+    const task = { request: request.trim(), document_id: documentId }
+    const body = JSON.stringify(task)
+    if (attempt.current?.body !== body) attempt.current = { body, key: crypto.randomUUID() }
+    return api.createTask(task, attempt.current.key)
+  }
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault()
+    if (sending) return
+
+    const found = { file: findFileProblem(file), request: findRequestProblem(request.trim()) }
+    setProblems(found)
+    setError(null)
+    if (found.file) return fileInput.current?.focus()
+    if (found.request) return requestInput.current?.focus()
+
+    setSending(true)
+    try {
+      onCreated(await send())
+    } catch (cause) {
+      setError(cause as Error)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  return (
+    <form onSubmit={handleSubmit} noValidate className="max-w-2xl space-y-6">
+      <div>
+        <label htmlFor="file" className="label">
+          File (optional)
+        </label>
+        <p id="file-hint" className="hint">
+          CSV, PDF or TXT, up to 10 MB
+        </p>
+        <input
+          ref={fileInput}
+          id="file"
+          type="file"
+          accept=".csv,.pdf,.txt"
+          className="field file:mr-4 file:cursor-pointer file:border-0 file:bg-stripe file:px-3 file:py-1 file:font-semibold file:text-ink"
+          aria-describedby="file-hint file-error"
+          aria-invalid={problems.file !== null}
+          onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+        />
+        <p id="file-error" className="field-error">
+          {problems.file}
+        </p>
+      </div>
+
+      <div>
+        <label htmlFor="request" className="label">
+          What do you want to find out?
+        </label>
+        <p id="request-hint" className="hint">
+          For example: What is the average sale per month?
+        </p>
+        <textarea
+          ref={requestInput}
+          id="request"
+          rows={5}
+          className="field"
+          aria-describedby="request-hint request-error"
+          aria-invalid={problems.request !== null}
+          aria-required="true"
+          value={request}
+          onChange={(event) => setRequest(event.target.value)}
+        />
+        <p id="request-error" className="field-error">
+          {problems.request}
+        </p>
+      </div>
+
+      {error && <ErrorMessage error={error} />}
+
+      <button type="submit" className="button" aria-disabled={sending}>
+        {sending ? 'Creating task…' : 'Create task'}
+      </button>
+    </form>
+  )
+}
