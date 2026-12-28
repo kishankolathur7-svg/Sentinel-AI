@@ -1,15 +1,13 @@
-import base64
-import binascii
-from datetime import datetime
 from typing import Annotated
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Header, Query
 
 from app.api.dependencies import Repos, TraceId, new_audit_event
+from app.api.pagination import decode_cursor, encode_cursor
 from app.auth.dependencies import User
 from app.core.errors import ApiError, not_found
-from app.core.repositories import IdempotencyConflictError, TaskPosition
+from app.core.repositories import IdempotencyConflictError, ListPosition
 from app.schemas.common import utc_now
 from app.schemas.task import Task, TaskCreate, TaskPage, TaskStatus
 
@@ -83,12 +81,14 @@ def list_tasks(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> TaskPage:
     """Your own tasks, newest first."""
-    after = _decode_cursor(cursor) if cursor else None
+    after = decode_cursor(cursor) if cursor else None
     # Ask for one extra task to find out whether another page exists.
     tasks = repos.tasks.list(user.id, status=status, after=after, limit=limit + 1)
     items = tasks[:limit]
-    has_more = len(tasks) > limit
-    return TaskPage(items=items, next_cursor=_encode_cursor(items[-1]) if has_more else None)
+    next_cursor = None
+    if len(tasks) > limit:
+        next_cursor = encode_cursor(ListPosition(items[-1].created_at, items[-1].id))
+    return TaskPage(items=items, next_cursor=next_cursor)
 
 
 @router.get("/{task_id}")
@@ -97,19 +97,3 @@ def get_task(task_id: UUID, user: User, repos: Repos) -> Task:
     if task is None:
         raise not_found("Task")
     return task
-
-
-def _encode_cursor(task: Task) -> str:
-    text = f"{task.created_at.isoformat()}|{task.id}"
-    return base64.urlsafe_b64encode(text.encode()).decode()
-
-
-def _decode_cursor(cursor: str) -> TaskPosition:
-    try:
-        created_at, task_id = base64.urlsafe_b64decode(cursor.encode()).decode().split("|")
-        position = TaskPosition(datetime.fromisoformat(created_at), UUID(task_id))
-        if position.created_at.tzinfo is None:
-            raise ValueError("Cursor time has no timezone")
-        return position
-    except (ValueError, binascii.Error) as exc:
-        raise ApiError(400, "CURSOR_INVALID", "This page link is not valid") from exc

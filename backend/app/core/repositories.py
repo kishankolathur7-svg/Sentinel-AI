@@ -17,8 +17,8 @@ class IdempotencyConflictError(Exception):
     """The same Idempotency-Key was used again with different data."""
 
 
-class TaskPosition(NamedTuple):
-    """Marks one place in the task list. Used to continue on the next page."""
+class ListPosition(NamedTuple):
+    """Marks one place in a list sorted newest first. Used to continue on the next page."""
 
     created_at: datetime
     id: UUID
@@ -51,7 +51,7 @@ class TaskRepository(Protocol):
         owner_id: UUID,
         *,
         status: TaskStatus | None,
-        after: TaskPosition | None,
+        after: ListPosition | None,
         limit: int,
     ) -> list[Task]:
         """This owner's tasks, newest first (by created_at, then id), starting after `after`."""
@@ -65,6 +65,22 @@ class AuditRepository(Protocol):
 
     def list_for_task(self, task_id: UUID) -> list[AuditEvent]:
         """Oldest first."""
+        ...
+
+    def list(
+        self,
+        *,
+        event_type: str | None,
+        task_id: UUID | None,
+        created_from: datetime | None,
+        created_to: datetime | None,
+        after: ListPosition | None,
+        limit: int,
+    ) -> list[AuditEvent]:
+        """EVERY user's events, newest first (by created_at, then id), starting after `after`.
+
+        Only for callers whose role was checked. `created_from` is included, `created_to` is not.
+        """
         ...
 
 

@@ -1,9 +1,10 @@
 import { Link, Navigate, Route, Routes } from 'react-router'
 import { Layout } from './components/Layout'
 import { Page } from './components/Page'
+import { AuditLogPage } from './pages/AuditLogPage'
 import { LoginPage } from './pages/LoginPage'
 import { NewTaskPage } from './pages/NewTaskPage'
-import { AnalyticsPage, AuditLogPage } from './pages/PlaceholderPages'
+import { AnalyticsPage } from './pages/PlaceholderPages'
 import { TaskDetailPage } from './pages/TaskDetailPage'
 import { TasksPage } from './pages/TasksPage'
 

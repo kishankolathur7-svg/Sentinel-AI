@@ -2,8 +2,8 @@
 
 Status: **Week 1 draft, for the team to review.** Owner: P1.
 
-> The handbook was not available when this was written. The "Planned" list below comes from
-> the project summary, not from the handbook. Compare them before you build on it.
+> The handbook was not available when Week 1 was written. `GET /audit/events` follows it, but the
+> older routes and the "Planned" list below still need to be compared with it.
 
 - Base path: `/api/v1`
 - Interactive docs: `/docs` (the exact schemas are generated from `backend/app/schemas`)
@@ -18,10 +18,11 @@ The API checks the signature, issuer, audience and expiry. The user id comes onl
 token's `sub` claim. The role comes only from `app_metadata.role` and is `user`, `auditor` or
 `admin`. A missing or unknown role counts as `user`.
 
-In Week 1 **every role sees only its own tasks and documents**. Asking for someone else's item
-returns 404, exactly as if it did not exist. Auditor and admin access is still to be decided.
+**Every role sees only its own tasks and documents.** Asking for someone else's item returns 404,
+exactly as if it did not exist. Auditors and admins can also read everyone's audit events, but not
+the tasks and files behind them.
 
-## Built in Week 1
+## Built
 
 | Method and path | Success | What it does |
 |---|---|---|
@@ -31,6 +32,7 @@ returns 404, exactly as if it did not exist. Auditor and admin access is still t
 | `POST /tasks` | 202 `Task` | Queue a task. Needs an `Idempotency-Key` header. |
 | `GET /tasks` | 200 `TaskPage` | Your tasks, newest first. Options: `status`, `cursor`, `limit` (1 to 100, default 20). |
 | `GET /tasks/{id}` | 200 `Task` | One task. |
+| `GET /audit/events` | 200 `AuditEventPage` | Everyone's audit events, newest first. Auditors and admins only. |
 | `POST /dev/login` | 200 | **Development only.** Test login for `alice`, `bob`, `auditor` or `admin`. Does not exist when `DEV_AUTH_ENABLED` is false. |
 
 ### Create a task
@@ -76,6 +78,23 @@ Content-Type: application/json
 `is_mock` is true until a real worker and real AI handle tasks. The screen shows a "Mock" label
 whenever it is true.
 
+### Audit events
+
+`GET /audit/events` accepts these options. All of them can be left out.
+
+| Option | Meaning |
+|---|---|
+| `type` | Exact event type, for example `task.created` |
+| `task_id` | Events of one task |
+| `from`, `to` | Time range with a time zone. `from` is included, `to` is not. |
+| `cursor`, `limit` | As for tasks (1 to 100, default 20) |
+
+The API records `document.uploaded` and `task.created` today. Never put secrets, request text or
+file contents in `details`, because every auditor can read them.
+
+Different from the handbook, to be agreed with P3: there is no `status` option because `AuditEvent`
+has no status yet, and the handbook calls the upload event `document.ingested`.
+
 ### Next page
 
 If `next_cursor` is not null, send it back as `?cursor=...` to get the next page. Treat it as an
@@ -93,7 +112,7 @@ Every error looks like this. `trace_id` is also in the `X-Trace-Id` response hea
 |---|---|---|
 | 400 | `CURSOR_INVALID` | The page cursor was changed or damaged |
 | 401 | `AUTH_TOKEN_MISSING`, `AUTH_TOKEN_INVALID`, `AUTH_TOKEN_EXPIRED` | Log in again |
-| 403 | `FORBIDDEN` | Your role does not allow this (not used by any route yet) |
+| 403 | `FORBIDDEN` | Your role does not allow this (for example a normal user opening the audit log) |
 | 404 | `NOT_FOUND` | Missing, or belongs to someone else |
 | 405 | `METHOD_NOT_ALLOWED` | Wrong HTTP method |
 | 409 | `IDEMPOTENCY_CONFLICT` | Key already used for different data |
@@ -112,8 +131,7 @@ Suggested paths only. Please check them against the handbook.
 | `POST /tasks/{id}/cancel` | P5 |
 | `GET /tasks/{id}/events` (live updates, SSE) | P5 |
 | `GET /tasks/{id}/audit` (audit timeline) | P3 |
-| `GET /audit-events` (Audit Log page) | P3, and a decision on auditor access |
-| `GET /audit-events/export` (CSV export) | P3 |
+| `GET /audit/export` (CSV export) | P3 |
 | `GET /approvals` | P4 |
 | `POST /approvals/{id}/decision` | P4 |
 | `GET /metrics` (Analytics page) | P3 |

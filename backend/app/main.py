@@ -5,7 +5,7 @@ uvicorn app.main:create_app --factory --app-dir backend --reload
 
 from fastapi import APIRouter, FastAPI
 
-from app.api import dev_login, documents, health, tasks
+from app.api import audit, dev_login, documents, health, tasks
 from app.api.dependencies import Repositories
 from app.api.middleware import BodySizeLimitMiddleware, TraceIdMiddleware
 from app.auth.tokens import TokenService
@@ -48,6 +48,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.include_router(health.router)
     api.include_router(documents.router)
     api.include_router(tasks.router)
+    api.include_router(audit.router)
     if settings.dev_auth_enabled:
         api.include_router(dev_login.router)
     app.include_router(api)
