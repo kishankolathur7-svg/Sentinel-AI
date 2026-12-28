@@ -74,7 +74,7 @@ export interface AuditEventPage {
 
 export interface Health {
   status: 'ok'
-  storage: 'memory'
+  storage: 'memory' | 'postgres'
   dev_login_enabled: boolean
 }
 

@@ -10,25 +10,38 @@ services:
       api:
         condition: service_healthy
 
+  # Creates or updates the tables, then stops. The API waits for it.
+  migrate:
+    build: ./backend
+    command: ["alembic", "-c", "backend/alembic.ini", "upgrade", "head"]
+    env_file: .env
+    environment: &database
+      # Docker always uses its own database, not the DATABASE_URL in .env.
+      DATABASE_URL: postgresql://sentinel:${POSTGRES_PASSWORD}@db:5432/sentinel
+    depends_on:
+      db:
+        condition: service_healthy
+
   api:
     build: ./backend
     env_file: .env
     environment:
-      # Inside Docker the database is called "db", not "localhost".
-      DATABASE_URL: postgresql+psycopg://sentinel:${POSTGRES_PASSWORD}@db:5432/sentinel
+      <<: *database
       ARTIFACT_ROOT: /srv/uploads
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
       - uploads:/srv/uploads
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
       interval: 5s
       timeout: 3s
       retries: 10
 
-  # PostgreSQL with pgvector. The API does not use it yet: P3 adds the tables and
-  # turns the extension on in a migration.
+  # PostgreSQL with pgvector. P3 turns the extension on in a migration when it is needed.
   db:
     image: pgvector/pgvector:0.8.1-pg17
     environment:

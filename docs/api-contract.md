@@ -120,7 +120,7 @@ Every error looks like this. `trace_id` is also in the `X-Trace-Id` response hea
 | 415 | `FILE_TYPE_NOT_ALLOWED` | Not a real CSV, PDF or TXT file |
 | 422 | `VALIDATION_ERROR`, `FILE_EMPTY`, `FILE_NAME_INVALID` | Something in the request is wrong |
 | 500 | `INTERNAL_ERROR` | Bug on the server. Search the logs for the `trace_id`. |
-| 503 | `AUTH_UNAVAILABLE` | Login service unreachable. `retryable` is true. |
+| 503 | `AUTH_UNAVAILABLE`, `DATABASE_UNAVAILABLE` | Login service or database unreachable. `retryable` is true. |
 
 ## Planned (not built)
 

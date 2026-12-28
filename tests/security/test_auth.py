@@ -165,13 +165,25 @@ def test_missing_app_env_counts_as_production(monkeypatch):
 )
 def test_production_needs_complete_and_safe_auth_settings(auth):
     with pytest.raises(ValidationError):
-        Settings(_env_file=None, app_env="production", dev_auth_enabled=False, **auth)
+        Settings(
+            _env_file=None,
+            app_env="production",
+            dev_auth_enabled=False,
+            database_url="postgresql://unused.test/none",
+            **auth,
+        )
 
 
 def test_dev_login_and_dev_tokens_do_nothing_when_off(login, assert_error):
     dev_token_headers = login("admin")
     production = create_app(
-        Settings(_env_file=None, app_env="production", dev_auth_enabled=False, **SUPABASE)
+        Settings(
+            _env_file=None,
+            app_env="production",
+            dev_auth_enabled=False,
+            database_url="postgresql://unused.test/none",
+            **SUPABASE,
+        )
     )
     client = TestClient(production, base_url="http://test/api/v1/")
     assert_error(client.post("dev/login", json={"username": "alice"}), 404, "NOT_FOUND")

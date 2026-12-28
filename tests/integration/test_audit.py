@@ -113,7 +113,14 @@ def test_filter_by_time_includes_from_and_excludes_to(add_event, list_ids):
 
 @pytest.mark.parametrize(
     "params",
-    [{"limit": 0}, {"limit": 101}, {"task_id": "x"}, {"type": ""}, {"from": "2026-01-31T09:00:00"}],
+    [
+        {"limit": 0},
+        {"limit": 101},
+        {"task_id": "x"},
+        {"type": ""},
+        {"type": "a\0b"},
+        {"from": "2026-01-31T09:00:00"},
+    ],
 )
 def test_invalid_options(client, auditor, assert_error, params):
     response = client.get("audit/events", headers=auditor, params=params)

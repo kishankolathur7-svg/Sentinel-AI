@@ -17,7 +17,9 @@ router = APIRouter(prefix="/audit", tags=["audit"])
 @router.get("/events", dependencies=[Depends(require_role(Role.AUDITOR, Role.ADMIN))])
 def list_audit_events(
     repos: Repos,
-    event_type: Annotated[str | None, Query(alias="type", min_length=1, max_length=100)] = None,
+    event_type: Annotated[
+        str | None, Query(alias="type", pattern=r"^[\w.]+$", max_length=100)
+    ] = None,
     task_id: UUID | None = None,
     created_from: Annotated[UtcDatetime | None, Query(alias="from")] = None,
     created_to: Annotated[UtcDatetime | None, Query(alias="to")] = None,

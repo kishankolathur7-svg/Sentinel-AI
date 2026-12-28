@@ -6,6 +6,8 @@ COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./backend/app
+COPY alembic.ini ./backend/
+COPY migrations ./backend/migrations
 
 # Do not run as root. The upload folder is the only place this user may write.
 RUN useradd --system sentinel && mkdir uploads && chown sentinel uploads
