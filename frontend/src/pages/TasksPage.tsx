@@ -6,6 +6,7 @@ import { MockLabel } from '../components/MockLabel'
 import { Page } from '../components/Page'
 import { StatusBadge } from '../components/StatusBadge'
 import { useLoad } from '../hooks/useLoad'
+import { usePages } from '../hooks/usePages'
 import { api } from '../services/api'
 import type { TaskPage, TaskStatus } from '../types/api'
 
@@ -74,30 +75,14 @@ function TaskList({ status }: { status?: TaskStatus }) {
 }
 
 function TaskRows({ firstPage, status }: { firstPage: TaskPage; status?: TaskStatus }) {
-  const [tasks, setTasks] = useState(firstPage.items)
-  const [cursor, setCursor] = useState(firstPage.next_cursor)
-  const [loadingMore, setLoadingMore] = useState(false)
-  const [error, setError] = useState<Error | null>(null)
-
-  async function loadMore() {
-    if (!cursor || loadingMore) return
-    setLoadingMore(true)
-    setError(null)
-    try {
-      const page = await api.listTasks({ status, cursor })
-      setTasks((shown) => [...shown, ...page.items])
-      setCursor(page.next_cursor)
-    } catch (cause) {
-      setError(cause as Error)
-    } finally {
-      setLoadingMore(false)
-    }
-  }
+  const { items, hasMore, loadMore, loadingMore, error } = usePages(firstPage, (cursor) =>
+    api.listTasks({ status, cursor }),
+  )
 
   return (
     <>
       <ul className="border-y-2 border-ink bg-white">
-        {tasks.map((task) => (
+        {items.map((task) => (
           <li
             key={task.id}
             className="grid gap-x-6 gap-y-2 px-4 py-3 odd:bg-stripe sm:grid-cols-[1fr_auto] sm:items-center"
@@ -119,7 +104,7 @@ function TaskRows({ firstPage, status }: { firstPage: TaskPage; status?: TaskSta
       </ul>
       <div className="mt-4 space-y-4">
         {error && <ErrorMessage error={error} />}
-        {cursor && (
+        {hasMore && (
           <button
             type="button"
             className="button-quiet"

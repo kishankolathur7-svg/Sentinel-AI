@@ -7,6 +7,11 @@ export interface Session {
   role: Role
 }
 
+/** Matches the check on GET /audit/events. The API decides; this only hides what would fail. */
+export function canReadAuditLog(role: Role) {
+  return role === 'auditor' || role === 'admin'
+}
+
 const STORAGE_KEY = 'sentinel-session'
 const listeners = new Set<() => void>()
 

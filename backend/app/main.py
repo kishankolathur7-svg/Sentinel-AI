@@ -5,7 +5,7 @@ uvicorn app.main:create_app --factory --app-dir backend --reload
 
 from fastapi import APIRouter, FastAPI
 
-from app.api import dev_login, documents, health, tasks
+from app.api import audit, dev_login, documents, health, tasks
 from app.api.dependencies import Repositories
 from app.api.middleware import BodySizeLimitMiddleware, TraceIdMiddleware
 from app.auth.tokens import TokenService
@@ -17,6 +17,12 @@ from app.core.memory_repositories import (
     InMemoryTaskRepository,
     LocalFileStorage,
 )
+from app.data.postgres_repositories import (
+    PostgresAuditRepository,
+    PostgresDocumentRepository,
+    PostgresTaskRepository,
+)
+from app.database.engine import make_engine
 from app.schemas.error import ErrorResponse
 
 # The file limit plus a little room for the form data around the file.
@@ -29,13 +35,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.state.settings = settings
     app.state.tokens = TokenService(settings)
-    # P3: swap these for the PostgreSQL versions.
-    app.state.repositories = Repositories(
-        documents=InMemoryDocumentRepository(),
-        tasks=InMemoryTaskRepository(),
-        audit=InMemoryAuditRepository(),
-        files=LocalFileStorage(settings.artifact_path),
+    files = LocalFileStorage(settings.artifact_path)
+    app.state.engine = engine = (
+        make_engine(settings.database_url) if settings.database_url else None
     )
+    if engine:
+        app.state.repositories = Repositories(
+            documents=PostgresDocumentRepository(engine),
+            tasks=PostgresTaskRepository(engine),
+            audit=PostgresAuditRepository(engine),
+            files=files,
+        )
+    else:
+        app.state.repositories = Repositories(
+            documents=InMemoryDocumentRepository(),
+            tasks=InMemoryTaskRepository(),
+            audit=InMemoryAuditRepository(),
+            files=files,
+        )
 
     # The last one added runs first.
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=MAX_BODY_BYTES)
@@ -48,6 +65,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.include_router(health.router)
     api.include_router(documents.router)
     api.include_router(tasks.router)
+    api.include_router(audit.router)
     if settings.dev_auth_enabled:
         api.include_router(dev_login.router)
     app.include_router(api)

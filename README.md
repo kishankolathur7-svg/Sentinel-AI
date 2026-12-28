@@ -4,8 +4,8 @@ An AI agent with audit logs. A user uploads a file and types a request. The syst
 checks policy before every tool, and records each step.
 
 **Week 1 status:** the foundation only. There is no AI yet. Tasks are saved as **mock** tasks and
-stay "Queued", because the worker is not built. Tasks, file details and logins disappear when the
-API restarts.
+stay "Queued", because the worker is not built. Tasks, file details and audit events are saved in
+PostgreSQL. Without a database they are kept in memory and disappear when the API restarts.
 
 ## Start it with Docker (easiest)
 
@@ -126,6 +126,24 @@ npm run dev
 Open <http://localhost:5173>. Saving a backend file restarts the API, so you will need to log in
 again.
 
+## Connect the database
+
+Docker brings its own database, so skip this if you use Docker. Without Docker, use Supabase:
+
+1. Create a project in the [Supabase dashboard](https://supabase.com/dashboard). Choose a long
+   database password made of letters and numbers only, because symbols break the address.
+2. Select **Connect**, then the **Session pooler** address. It looks like
+   `postgresql://postgres.abc:[YOUR-PASSWORD]@...pooler.supabase.com:5432/postgres`.
+3. In `.env`, set `DATABASE_URL=` to that address. Replace `[YOUR-PASSWORD]` including the
+   brackets, and add `?sslmode=require` at the end. Never share or commit this address.
+4. Create the tables. Run this again whenever someone adds a migration:
+
+```powershell
+.venv\Scripts\python -m alembic -c backend/alembic.ini upgrade head
+```
+
+Restart the API. <http://localhost:8000/api/v1/health> now shows `"storage":"postgres"`.
+
 ## Run the checks
 
 Backend, in the main folder (on Windows use `.venv\Scripts\python` instead of `.venv/bin/python`):
@@ -141,6 +159,9 @@ Backend, in the main folder (on Windows use `.venv\Scripts\python` instead of `.
 ```bash
 .venv/bin/python -m ruff format --check .
 ```
+
+The database tests are skipped unless `TEST_DATABASE_URL` is set. **They empty that database**, so
+they only accept one on your own computer. GitHub Actions always runs them.
 
 Frontend, in the `frontend` folder:
 
@@ -166,6 +187,8 @@ GitHub Actions runs the same checks on every pull request.
 | `Nobody could log in` when the API starts | `.env` is missing or not in the main folder. Do step 3. |
 | `port is already allocated` or `address already in use` | Another program uses port 5173, 8000 or 5432. Close it, or stop the other way of running this project. |
 | "The server did not answer" in the app | The API is not running. Look at its terminal for an error. |
+| "The database cannot be reached" | Check `DATABASE_URL` in `.env`, and that the Supabase project is not paused. |
+| The API log says `relation "app.tasks" does not exist` | The tables are missing. Run the command in "Connect the database". |
 | "Your login has ended" | The API restarted. Log in again. |
 | PowerShell blocks `npm` with a "scripts is disabled" message | Type `npm.cmd` instead of `npm` |
 | The database refuses a changed password | The old one is saved. `docker compose down --volumes` deletes the local database and uploads, then start again. |
@@ -187,6 +210,6 @@ GitHub Actions runs the same checks on every pull request.
 
 ## Before using this in production
 
-Set `APP_ENV=production`, `DEV_AUTH_ENABLED=false`, `AUTH_JWKS_URL` and `AUTH_ISSUER`. The API
+Set `APP_ENV=production`, `DEV_AUTH_ENABLED=false`, `DATABASE_URL`, `AUTH_JWKS_URL` and `AUTH_ISSUER`. The API
 refuses to start if development login is on in production. The Supabase project must use
 asymmetric JWT signing keys (ES256 or RS256); the older shared-secret tokens are not accepted.

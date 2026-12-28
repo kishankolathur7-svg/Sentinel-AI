@@ -43,3 +43,9 @@ test('explains when the API is not running', async () => {
   vi.mocked(fetch).mockRejectedValue(new TypeError('offline'))
   await expect(api.listTasks()).rejects.toMatchObject({ code: 'API_UNREACHABLE' })
 })
+
+test('leaves unused audit filters out of the address', async () => {
+  const fetch = serverAnswers(200, '{"items":[],"next_cursor":null}')
+  await api.listAuditEvents({ type: 'task.created' })
+  expect(fetch.mock.calls[0][0]).toBe('/api/v1/audit/events?type=task.created')
+})

@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -14,6 +14,7 @@ class Settings(BaseSettings):
         env_file=PROJECT_ROOT / ".env",
         env_ignore_empty=True,  # `AUTH_ISSUER=` counts as "not set"
         extra="ignore",  # `.env` also holds settings for other modules
+        hide_input_in_errors=True,  # an error must not print the database password
     )
 
     # Production is the default, so forgetting this setting can never switch on dev features.
@@ -23,6 +24,9 @@ class Settings(BaseSettings):
     auth_jwks_url: str | None = None
     auth_issuer: str | None = None
     auth_audience: str = "authenticated"
+
+    # Without it, data is kept in memory and lost on restart.
+    database_url: str | None = Field(default=None, repr=False)
 
     artifact_root: Path = Path("uploads")
 
@@ -44,6 +48,12 @@ class Settings(BaseSettings):
             and not self.auth_jwks_url.startswith("https://")
         ):
             raise ValueError("AUTH_JWKS_URL must start with https:// in production")
+        return self
+
+    @model_validator(mode="after")
+    def check_database(self) -> Self:
+        if self.app_env == "production" and not self.database_url:
+            raise ValueError("Set DATABASE_URL. Without it, production would lose all data")
         return self
 
     @property

@@ -38,7 +38,9 @@ def test_idempotency_key_is_required(client, alice, assert_error):
     assert "idempotency-key" in error["message"].lower()
 
 
-@pytest.mark.parametrize("body", [{"request": " "}, {"request": "x" * 4001}, {"document_id": "x"}])
+@pytest.mark.parametrize(
+    "body", [{"request": " "}, {"request": "x" * 4001}, {"request": "a\0b"}, {"document_id": "x"}]
+)
 def test_invalid_task(alice, create_task, assert_error, body):
     assert_error(create_task(alice, **body), 422, "VALIDATION_ERROR")
 

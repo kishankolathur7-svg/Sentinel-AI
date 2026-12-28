@@ -1,6 +1,6 @@
 import { Navigate, NavLink, Outlet } from 'react-router'
 import { useSession } from '../hooks/useSession'
-import { session } from '../services/session'
+import { canReadAuditLog, session } from '../services/session'
 
 const LINKS = [
   { to: '/tasks', label: 'Tasks' },
@@ -12,6 +12,7 @@ const LINKS = [
 export function Layout() {
   const user = useSession()
   if (!user) return <Navigate to="/login" replace />
+  const links = LINKS.filter((link) => link.to !== '/audit' || canReadAuditLog(user.role))
 
   return (
     <div className="min-h-screen md:grid md:grid-cols-[13rem_1fr]">
@@ -25,7 +26,7 @@ export function Layout() {
         <p className="text-lg font-semibold md:px-3">Sentinel AI</p>
         <nav aria-label="Main" className="order-last w-full md:order-none">
           <ul className="flex gap-1 md:flex-col">
-            {LINKS.map((link) => (
+            {links.map((link) => (
               <li key={link.to}>
                 <NavLink
                   to={link.to}
@@ -51,7 +52,7 @@ export function Layout() {
           </button>
         </div>
       </header>
-      <main id="main" tabIndex={-1} className="w-full max-w-5xl px-4 py-8 outline-none md:px-10">
+      <main id="main" tabIndex={-1} className="w-full max-w-5xl min-w-0 px-4 py-8 outline-none md:px-10">
         <Outlet />
       </main>
     </div>

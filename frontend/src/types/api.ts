@@ -54,9 +54,27 @@ export interface TaskPage {
   next_cursor: string | null
 }
 
+export interface AuditEvent {
+  id: string
+  actor_id: string | null
+  task_id: string | null
+  document_id: string | null
+  event_type: string
+  details: Record<string, unknown>
+  trace_id: string
+  created_at: string
+  previous_hash: string | null
+  event_hash: string | null
+}
+
+export interface AuditEventPage {
+  items: AuditEvent[]
+  next_cursor: string | null
+}
+
 export interface Health {
   status: 'ok'
-  storage: 'memory'
+  storage: 'memory' | 'postgres'
   dev_login_enabled: boolean
 }
 

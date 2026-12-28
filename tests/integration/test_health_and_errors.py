@@ -1,7 +1,8 @@
-def test_health_needs_no_login(client):
+def test_health_needs_no_login(client, database_url):
     response = client.get("health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "storage": "memory", "dev_login_enabled": True}
+    storage = "postgres" if database_url else "memory"
+    assert response.json() == {"status": "ok", "storage": storage, "dev_login_enabled": True}
 
 
 def test_unknown_url_uses_the_error_format(client, assert_error):

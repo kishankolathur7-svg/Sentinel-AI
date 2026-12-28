@@ -1,14 +1,68 @@
+"""Shared test helpers.
+
+API tests run twice: with data in memory and, when TEST_DATABASE_URL is set, on PostgreSQL.
+The tests EMPTY that database, so it must be a throwaway one on this computer.
+"""
+
+import os
+from pathlib import Path
+
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
 
 from app.core.config import Settings
+from app.database.engine import make_engine
+from app.database.tables import metadata
 from app.main import create_app
 
 API = "/api/v1"
+TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
+BACKEND = Path(__file__).resolve().parents[1] / "backend"
+
+
+@pytest.fixture(scope="session")
+def alembic_config():
+    if not TEST_DATABASE_URL:
+        pytest.skip("TEST_DATABASE_URL is not set")
+    if make_url(TEST_DATABASE_URL).host not in ("localhost", "127.0.0.1"):
+        pytest.exit("TEST_DATABASE_URL must be on this computer: the tests empty it", 1)
+    config = Config(BACKEND / "alembic.ini")
+    config.attributes["database_url"] = TEST_DATABASE_URL
+    command.upgrade(config, "head")
+    return config
+
+
+@pytest.fixture(scope="session")
+def cleaning_engine(alembic_config):
+    """One connection for the whole run, because opening one for every test is slow."""
+    engine = make_engine(TEST_DATABASE_URL)
+    yield engine
+    engine.dispose()
 
 
 @pytest.fixture
-def settings(tmp_path):
+def postgres_url(cleaning_engine):
+    """An empty database that has all tables."""
+    with cleaning_engine.begin() as db:
+        # Audit events cannot be deleted, not even here, without switching that rule off first.
+        db.execute(text("ALTER TABLE app.audit_events DISABLE TRIGGER USER"))
+        for table in reversed(metadata.sorted_tables):  # much faster than TRUNCATE
+            db.execute(table.delete())
+        db.execute(text("ALTER TABLE app.audit_events ENABLE TRIGGER USER"))
+    return TEST_DATABASE_URL
+
+
+@pytest.fixture(params=["memory", "postgres"])
+def database_url(request):
+    return request.getfixturevalue("postgres_url") if request.param == "postgres" else None
+
+
+@pytest.fixture
+def settings(tmp_path, database_url):
     # `_env_file=None` keeps your own `.env` out of the tests.
     return Settings(
         _env_file=None,
@@ -18,12 +72,16 @@ def settings(tmp_path):
         auth_issuer="https://auth.test",
         auth_audience="authenticated",
         artifact_root=tmp_path / "uploads",
+        database_url=database_url,
     )
 
 
 @pytest.fixture
 def app(settings):
-    return create_app(settings)
+    app = create_app(settings)
+    yield app
+    if app.state.engine:
+        app.state.engine.dispose()
 
 
 @pytest.fixture

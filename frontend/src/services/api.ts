@@ -1,4 +1,5 @@
 import type {
+  AuditEventPage,
   DevLoginResponse,
   DevUserName,
   Document,
@@ -90,4 +91,11 @@ export const api = {
   },
 
   getTask: (id: string) => call<Task>(`/tasks/${encodeURIComponent(id)}`),
+
+  listAuditEvents(options: { type?: string; cursor?: string } = {}) {
+    const query = new URLSearchParams()
+    if (options.type) query.set('type', options.type)
+    if (options.cursor) query.set('cursor', options.cursor)
+    return call<AuditEventPage>(`/audit/events?${query}`)
+  },
 }

@@ -2,7 +2,7 @@ from enum import StrEnum
 from typing import Annotated, Any
 from uuid import UUID
 
-from pydantic import StringConstraints
+from pydantic import AfterValidator, StringConstraints
 
 from app.schemas.common import Contract, UtcDatetime
 from app.schemas.error import ErrorDetail
@@ -18,8 +18,17 @@ class TaskStatus(StrEnum):
     CANCELLED = "CANCELLED"
 
 
+def _no_null_character(text: str) -> str:
+    # PostgreSQL cannot store it, and nobody types it on purpose.
+    if "\0" in text:
+        raise ValueError("Remove the null character")
+    return text
+
+
 RequestText = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=4000),
+    AfterValidator(_no_null_character),
 ]
 
 

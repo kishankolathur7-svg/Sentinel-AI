@@ -19,3 +19,9 @@ class AuditEvent(Contract):
     # Both stay null until P3 builds the hash chain.
     previous_hash: str | None
     event_hash: str | None
+
+
+class AuditEventPage(Contract):
+    items: list[AuditEvent]
+    # Send this back as `cursor` to get the next page. Null means there are no more.
+    next_cursor: str | None

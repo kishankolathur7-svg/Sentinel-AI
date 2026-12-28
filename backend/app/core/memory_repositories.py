@@ -1,10 +1,11 @@
 """In-memory repositories for development and tests. All data is lost on restart."""
 
+from datetime import datetime
 from pathlib import Path
 from threading import Lock
 from uuid import UUID
 
-from app.core.repositories import IdempotencyConflictError, TaskPosition
+from app.core.repositories import IdempotencyConflictError, ListPosition
 from app.schemas.audit import AuditEvent
 from app.schemas.document import Document
 from app.schemas.task import Task, TaskStatus
@@ -53,7 +54,7 @@ class InMemoryTaskRepository:
         owner_id: UUID,
         *,
         status: TaskStatus | None,
-        after: TaskPosition | None,
+        after: ListPosition | None,
         limit: int,
     ) -> list[Task]:
         with self._lock:
@@ -78,6 +79,28 @@ class InMemoryAuditRepository:
 
     def list_for_task(self, task_id: UUID) -> list[AuditEvent]:
         return [event for event in self._events if event.task_id == task_id]
+
+    def list(
+        self,
+        *,
+        event_type: str | None,
+        task_id: UUID | None,
+        created_from: datetime | None,
+        created_to: datetime | None,
+        after: ListPosition | None,
+        limit: int,
+    ) -> list[AuditEvent]:
+        matches = [
+            event
+            for event in self._events
+            if (event_type is None or event.event_type == event_type)
+            and (task_id is None or event.task_id == task_id)
+            and (created_from is None or event.created_at >= created_from)
+            and (created_to is None or event.created_at < created_to)
+            and (after is None or (event.created_at, event.id) < after)
+        ]
+        matches.sort(key=lambda event: (event.created_at, event.id), reverse=True)
+        return matches[:limit]
 
 
 class LocalFileStorage:
