@@ -17,7 +17,7 @@ const DEV_USERS: { username: DevUserName; label: string }[] = [
 
 export function LoginPage() {
   const user = useSession()
-  if (user) return <Navigate to="/tasks" replace />
+  if (user) return <Navigate to="/" replace />
 
   return (
     <main className="mx-auto max-w-md px-4 py-12">

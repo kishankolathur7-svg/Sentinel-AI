@@ -1,7 +1,8 @@
-import { Link, Navigate, Route, Routes } from 'react-router'
+import { Link, Route, Routes } from 'react-router'
 import { Layout } from './components/Layout'
 import { Page } from './components/Page'
 import { AuditLogPage } from './pages/AuditLogPage'
+import { HomePage } from './pages/HomePage'
 import { LoginPage } from './pages/LoginPage'
 import { NewTaskPage } from './pages/NewTaskPage'
 import { AnalyticsPage } from './pages/PlaceholderPages'
@@ -13,7 +14,7 @@ export function App() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route element={<Layout />}>
-        <Route index element={<Navigate to="/tasks" replace />} />
+        <Route index element={<HomePage />} />
         <Route path="/tasks" element={<TasksPage />} />
         <Route path="/tasks/new" element={<NewTaskPage />} />
         <Route path="/tasks/:taskId" element={<TaskDetailPage />} />
