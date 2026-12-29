@@ -11,8 +11,8 @@ const OFFLINE = new ApiError(0, { code: 'API_UNREACHABLE', message: 'The server 
 
 const onCreated = vi.fn()
 const fileField = () => screen.getByLabelText(/file/i)
-const requestField = () => screen.getByLabelText(/what do you want/i)
-const submit = () => userEvent.click(screen.getByRole('button', { name: 'Create task' }))
+const requestField = () => screen.getByLabelText('What do you need?')
+const submit = () => userEvent.click(screen.getByRole('button', { name: 'Start the task' }))
 
 beforeEach(() => {
   onCreated.mockReset()
@@ -36,9 +36,10 @@ test('uploads the file, then creates the task', async () => {
 
 test('works with the keyboard only', async () => {
   await userEvent.tab()
-  expect(fileField()).toHaveFocus()
-  await userEvent.tab()
   await userEvent.keyboard('Hello')
+  expect(requestField()).toHaveValue('Hello')
+  await userEvent.tab()
+  expect(fileField()).toHaveFocus()
   await userEvent.tab()
   await userEvent.keyboard('{Enter}')
   expect(onCreated).toHaveBeenCalledWith(TASK)
@@ -48,7 +49,7 @@ test('an empty request shows an error and moves focus to the field', async () =>
   await submit()
   expect(requestField()).toHaveFocus()
   expect(requestField()).toBeInvalid()
-  expect(requestField()).toHaveAccessibleDescription(/type what you want to find out/i)
+  expect(requestField()).toHaveAccessibleDescription(/write what you need first/i)
   expect(api.createTask).not.toHaveBeenCalled()
 })
 
@@ -93,7 +94,7 @@ test('clicking twice sends one task', async () => {
   vi.mocked(api.createTask).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
   await userEvent.type(requestField(), 'Hello')
   await submit()
-  await userEvent.click(screen.getByRole('button', { name: 'Creating task…' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Starting…' }))
   expect(api.createTask).toHaveBeenCalledTimes(1)
   finish(TASK)
   await vi.waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))

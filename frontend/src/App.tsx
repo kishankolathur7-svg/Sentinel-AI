@@ -12,9 +12,9 @@ import { TasksPage } from './pages/TasksPage'
 export function App() {
   return (
     <Routes>
+      <Route index element={<HomePage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route element={<Layout />}>
-        <Route index element={<HomePage />} />
         <Route path="/tasks" element={<TasksPage />} />
         <Route path="/tasks/new" element={<NewTaskPage />} />
         <Route path="/tasks/:taskId" element={<TaskDetailPage />} />

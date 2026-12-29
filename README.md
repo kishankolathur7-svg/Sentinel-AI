@@ -63,7 +63,7 @@ The first time takes a few minutes. Then open:
 ### 5. Try it
 
 1. Under **Development login**, choose Alice and select **Log in**.
-2. Select **New task**, choose a CSV file, type a question and select **Create task**.
+2. Select **New task**, type a question, choose a CSV file and select **Start the task**.
 3. You see the task with the status **Queued** and the label **Mock**.
 4. Copy the page address, log out, log in as Bob and open that address. Bob sees "Task not found".
 

@@ -8,7 +8,7 @@ import { session } from '../services/session'
 import type { DevUserName, Role } from '../types/api'
 
 const FIRST_PAGES: [DevUserName, Role, string][] = [
-  ['alice', 'user', 'Tasks'],
+  ['alice', 'user', 'Your tasks'],
   ['auditor', 'auditor', 'Audit log'],
   ['admin', 'admin', 'Audit log'],
 ]
@@ -43,6 +43,19 @@ test.each(FIRST_PAGES)('after login, %s (%s) starts on %s', async (username, rol
   await userEvent.selectOptions(await screen.findByLabelText('Log in as'), username)
   await userEvent.click(screen.getByRole('button', { name: 'Log in' }))
   expect(await screen.findByRole('heading', { level: 1, name: title })).toBeVisible()
+})
+
+test('login methods that are not connected yet cannot be used', () => {
+  vi.spyOn(api, 'getHealth').mockResolvedValue({
+    status: 'ok',
+    storage: 'memory',
+    dev_login_enabled: true,
+  })
+  open('/login')
+  for (const name of ['Continue with Google', 'Continue with GitHub', 'Log in with email']) {
+    expect(screen.getByRole('button', { name })).toBeDisabled()
+  }
+  expect(screen.getByText(/not connected yet/i)).toBeVisible()
 })
 
 test.each(FIRST_PAGES)('the home address takes %s (%s) to %s', async (_, role, title) => {

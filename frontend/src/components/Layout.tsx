@@ -1,58 +1,71 @@
-import { Navigate, NavLink, Outlet } from 'react-router'
+import { Link, Navigate, Outlet, useLocation } from 'react-router'
 import { useSession } from '../hooks/useSession'
 import { canReadAuditLog, session } from '../services/session'
+import { Logo } from './Logo'
 
 const LINKS = [
-  { to: '/tasks', label: 'Tasks' },
   { to: '/audit', label: 'Audit log' },
+  { to: '/tasks', label: 'Tasks' },
+  { to: '/tasks/new', label: 'New task' },
   { to: '/analytics', label: 'Analytics' },
 ]
+
+/** The page of a single task belongs to "Tasks", but "New task" is its own stop. */
+function currentLink(path: string) {
+  if (LINKS.some((link) => link.to === path)) return path
+  return path.startsWith('/tasks/') ? '/tasks' : null
+}
 
 /** The frame around every page that needs a login. */
 export function Layout() {
   const user = useSession()
+  const { pathname } = useLocation()
   if (!user) return <Navigate to="/login" replace />
   const links = LINKS.filter((link) => link.to !== '/audit' || canReadAuditLog(user.role))
+  const current = currentLink(pathname)
 
   return (
-    <div className="min-h-screen md:grid md:grid-cols-[13rem_1fr]">
+    <div className="min-h-screen min-[54rem]:grid min-[54rem]:grid-cols-[14.75rem_minmax(0,1fr)]">
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10 focus:bg-white focus:p-3"
       >
         Skip to content
       </a>
-      <header className="flex flex-wrap items-center gap-x-6 gap-y-2 bg-ink px-4 py-3 text-white md:sticky md:top-0 md:h-screen md:flex-col md:flex-nowrap md:items-stretch md:gap-8 md:py-6 [&_:focus-visible]:outline-white">
-        <p className="text-lg font-semibold md:px-3">Sentinel AI</p>
-        <nav aria-label="Main" className="order-last w-full md:order-none">
-          <ul className="flex gap-1 md:flex-col">
+      <header className="grid grid-cols-[1fr_auto] items-center bg-ink px-5 pt-2 pb-3.5 text-white min-[54rem]:sticky min-[54rem]:top-0 min-[54rem]:flex min-[54rem]:h-screen min-[54rem]:flex-col min-[54rem]:items-stretch min-[54rem]:overflow-y-auto min-[54rem]:px-6 min-[54rem]:pt-4.5 min-[54rem]:pb-7">
+        <Link to="/" className="py-2 no-underline">
+          <Logo />
+        </Link>
+        <nav aria-label="Main" className="order-last col-span-2 mt-1.5 min-[54rem]:order-none min-[54rem]:mt-11">
+          <ul className="menu flex min-[54rem]:block">
             {links.map((link) => (
-              <li key={link.to}>
-                <NavLink
-                  to={link.to}
-                  className="flex min-h-11 items-center rounded-sm px-3 text-white no-underline hover:underline aria-[current=page]:bg-stripe aria-[current=page]:font-semibold aria-[current=page]:text-ink"
-                >
+              <li key={link.to} className="flex-1">
+                <Link to={link.to} aria-current={link.to === current ? 'page' : undefined}>
                   {link.label}
-                </NavLink>
+                </Link>
               </li>
             ))}
           </ul>
         </nav>
-        <div className="ml-auto flex items-center gap-3 md:mt-auto md:ml-0 md:block md:px-3">
-          <p className="text-sm">
-            <span className="block font-semibold">{user.name}</span>
-            Role: {user.role}
+        <div className="flex items-center gap-4 min-[54rem]:mt-auto min-[54rem]:block">
+          <p>
+            <strong className="block text-lg max-[54rem]:text-base">{user.name}</strong>
+            <span className="text-soft max-[54rem]:sr-only">Role: {user.role}</span>
           </p>
           <button
             type="button"
-            className="min-h-11 cursor-pointer text-sm underline underline-offset-2"
+            className="min-h-11 cursor-pointer underline underline-offset-4"
             onClick={() => session.set(null)}
           >
             Log out
           </button>
         </div>
       </header>
-      <main id="main" tabIndex={-1} className="w-full max-w-5xl min-w-0 px-4 py-8 outline-none md:px-10">
+      <main
+        id="main"
+        tabIndex={-1}
+        className="w-full max-w-7xl min-w-0 px-[clamp(1.25rem,4vw,3.5rem)] pt-8 pb-16 outline-none"
+      >
         <Outlet />
       </main>
     </div>
