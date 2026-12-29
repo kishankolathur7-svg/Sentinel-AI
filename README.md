@@ -163,6 +163,10 @@ website. Email login is on from the start in Supabase; Google and GitHub are opt
    Settings**. Without it, Supabase sends only a few emails an hour, and only to members of your
    Supabase team, so nobody else can confirm an account or get a new password.
 
+To see who has an account, open **Table Editor** in Supabase, choose the schema **app** and open
+**users**. It shows each person's email, name, login methods, role and last login. It is a copy, so
+changing it has no effect.
+
 Everyone who logs in is a normal user. To make someone an auditor or admin, run this in the
 Supabase **SQL Editor**. It works from their next login:
 
