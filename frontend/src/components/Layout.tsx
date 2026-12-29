@@ -1,6 +1,7 @@
 import { Link, Navigate, Outlet, useLocation } from 'react-router'
 import { useSession } from '../hooks/useSession'
-import { canReadAuditLog, session } from '../services/session'
+import { logOut } from '../services/auth'
+import { canReadAuditLog } from '../services/session'
 import { Logo } from './Logo'
 
 const LINKS = [
@@ -49,13 +50,13 @@ export function Layout() {
         </nav>
         <div className="flex items-center gap-4 min-[54rem]:mt-auto min-[54rem]:block">
           <p>
-            <strong className="block text-lg max-[54rem]:text-base">{user.name}</strong>
+            <strong className="block text-lg wrap-anywhere max-[54rem]:text-base">{user.name}</strong>
             <span className="text-soft max-[54rem]:sr-only">Role: {user.role}</span>
           </p>
           <button
             type="button"
             className="min-h-11 cursor-pointer underline underline-offset-4"
-            onClick={() => session.set(null)}
+            onClick={() => logOut()}
           >
             Log out
           </button>

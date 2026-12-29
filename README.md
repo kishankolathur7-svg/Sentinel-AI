@@ -144,6 +144,30 @@ Docker brings its own database, so skip this if you use Docker. Without Docker, 
 
 Restart the API. <http://localhost:8000/api/v1/health> now shows `"storage":"postgres"`.
 
+## Turn on Google and GitHub login
+
+You need the Supabase project from "Connect the database". Without this, only the development login
+works.
+
+1. In Supabase, open **Authentication**, **URL Configuration** and add
+   `http://localhost:5173/**` under **Redirect URLs**.
+2. For GitHub, [create an OAuth app](https://github.com/settings/applications/new). For Google,
+   [create a web client](https://console.cloud.google.com/auth/clients/create). Both ask for a
+   callback address: `https://YOUR-PROJECT.supabase.co/auth/v1/callback`.
+3. In Supabase, open **Authentication**, **Sign In / Providers**. Switch on GitHub or Google and
+   paste its client ID and secret. The secret belongs only there, never in `.env` or in the code.
+4. In `.env`, set `AUTH_JWKS_URL`, `AUTH_ISSUER` and `AUTH_PUBLIC_KEY`. The examples in that file
+   show what they look like. Restart the API.
+
+Everyone who logs in this way is a normal user. To make someone an auditor or admin, run this in the
+Supabase **SQL Editor**. It works from their next login:
+
+```sql
+update auth.users
+set raw_app_meta_data = raw_app_meta_data || '{"role": "auditor"}'
+where email = 'person@example.com';
+```
+
 ## Run the checks
 
 Backend, in the main folder (on Windows use `.venv\Scripts\python` instead of `.venv/bin/python`):
@@ -210,6 +234,7 @@ GitHub Actions runs the same checks on every pull request.
 
 ## Before using this in production
 
-Set `APP_ENV=production`, `DEV_AUTH_ENABLED=false`, `DATABASE_URL`, `AUTH_JWKS_URL` and `AUTH_ISSUER`. The API
-refuses to start if development login is on in production. The Supabase project must use
-asymmetric JWT signing keys (ES256 or RS256); the older shared-secret tokens are not accepted.
+Set `APP_ENV=production`, `DEV_AUTH_ENABLED=false`, `DATABASE_URL`, `AUTH_JWKS_URL`,
+`AUTH_ISSUER` and `AUTH_PUBLIC_KEY`. The API refuses to start if development login is on in
+production. The Supabase project must use asymmetric JWT signing keys (ES256 or RS256); the older
+shared-secret tokens are not accepted.

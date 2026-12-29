@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react'
-import { Link, Navigate } from 'react-router'
+import { useCallback, useState, type FormEvent } from 'react'
+import { Link, Navigate, useSearchParams } from 'react-router'
 import { ErrorMessage, Loading } from '../components/Feedback'
 import { Logo } from '../components/Logo'
 import { Page } from '../components/Page'
@@ -7,8 +7,9 @@ import { GitHubIcon, GoogleIcon } from '../components/ProviderIcons'
 import { useLoad } from '../hooks/useLoad'
 import { useSession } from '../hooks/useSession'
 import { api } from '../services/api'
+import { getLoginAddress, prepareLogin, type LoginOptions, type Provider } from '../services/auth'
 import { session } from '../services/session'
-import type { DevUserName } from '../types/api'
+import type { AuthService, DevUserName } from '../types/api'
 
 const DEV_USERS: { username: DevUserName; label: string }[] = [
   { username: 'alice', label: 'Alice' },
@@ -39,8 +40,7 @@ export function LoginPage() {
                 Your login has ended. Log in again to continue.
               </p>
             )}
-            <DevLogin />
-            <RealLogin />
+            <LoginChoices />
           </Page>
         </div>
       </main>
@@ -49,23 +49,105 @@ export function LoginPage() {
   )
 }
 
-/** The login for real people. Everything is switched off until Supabase login is connected. */
-function RealLogin() {
+function LoginChoices() {
+  // Google and GitHub send people back here with a code, or with an error.
+  const [search] = useSearchParams()
+  const code = search.get('code')
+  const refused = search.get('error')
+
+  const load = useCallback(async () => {
+    const { dev_login_enabled, auth } = await api.getHealth()
+    return { dev_login_enabled, auth, login: auth && (await prepareLogin(auth, code)) }
+  }, [code])
+  const { state, reload } = useLoad(load)
+
+  if (state.status === 'loading') {
+    return code ? <p role="status">Logging you in…</p> : <Loading what="login options" />
+  }
+  if (state.status === 'error') return <ErrorMessage error={state.error} onRetry={reload} />
+
+  const { dev_login_enabled, auth, login } = state.data
+  const failed = refused || login?.failed
   return (
-    <form onSubmit={(event) => event.preventDefault()} className="mt-8">
+    <>
+      {failed && (
+        <div className="mb-6">
+          <ErrorMessage
+            error={
+              new Error(
+                refused === 'access_denied'
+                  ? 'The login was cancelled. Choose how you want to log in.'
+                  : 'The login did not work. Try again.',
+              )
+            }
+          />
+        </div>
+      )}
+      {dev_login_enabled && <DevLogin />}
+      <RealLogin service={auth} login={login} />
+    </>
+  )
+}
+
+const PROVIDERS = [
+  { id: 'google', name: 'Google', Icon: GoogleIcon, look: 'button-quiet' },
+  { id: 'github', name: 'GitHub', Icon: GitHubIcon, look: 'button' },
+] as const
+
+/** The login for real people. Only what is switched on in Supabase can be used. */
+function RealLogin({ service, login }: { service: AuthService | null; login: LoginOptions | null }) {
+  const [error, setError] = useState<Error | null>(null)
+  const ready = login?.providers ?? []
+  const missing = PROVIDERS.filter(({ id }) => !ready.includes(id)).map(({ name }) => name)
+  const unreachable = login?.providers === null
+
+  async function goTo(provider: Provider) {
+    if (!service) return
+    try {
+      window.location.assign(await getLoginAddress(service, provider))
+    } catch {
+      setError(new Error('The login could not start. Try again.'))
+    }
+  }
+
+  return (
+    <section aria-label="Log in with your own account" className="mt-8 space-y-3.5">
+      {error && <ErrorMessage error={error} />}
+      <p id="real-login-note" className="text-muted">
+        {unreachable
+          ? 'The login service did not answer. Check your internet connection, then refresh this page.'
+          : `${listNames([...missing, 'email'])} login ${missing.length ? 'are' : 'is'} not connected yet.`}
+      </p>
+      {PROVIDERS.map(({ id, name, Icon, look }) => (
+        <button
+          key={id}
+          type="button"
+          className={`${look} w-full gap-3`}
+          disabled={!ready.includes(id)}
+          aria-describedby={ready.includes(id) ? undefined : 'real-login-note'}
+          onClick={() => goTo(id)}
+        >
+          <Icon />
+          Continue with {name}
+        </button>
+      ))}
+      <EmailLogin />
+    </section>
+  )
+}
+
+/** "Google, GitHub and email" */
+function listNames(names: string[]) {
+  const text = new Intl.ListFormat('en-GB').format(names)
+  return text[0].toUpperCase() + text.slice(1)
+}
+
+/** Switched off until email login is built. */
+function EmailLogin() {
+  return (
+    <form onSubmit={(event) => event.preventDefault()}>
       <fieldset disabled aria-describedby="real-login-note" className="space-y-3.5">
-        <legend className="sr-only">Log in with your own account</legend>
-        <p id="real-login-note" className="text-muted">
-          Google, GitHub and email login are not connected yet.
-        </p>
-        <button type="button" className="button-quiet w-full gap-3">
-          <GoogleIcon />
-          Continue with Google
-        </button>
-        <button type="button" className="button w-full gap-3">
-          <GitHubIcon />
-          Continue with GitHub
-        </button>
+        <legend className="sr-only">Log in with email</legend>
         <div>
           <label htmlFor="email" className="label">
             Email
@@ -113,7 +195,6 @@ function NextStop() {
 }
 
 function DevLogin() {
-  const { state, reload } = useLoad(api.getHealth)
   const [username, setUsername] = useState<DevUserName>('alice')
   const [error, setError] = useState<Error | null>(null)
   const [sending, setSending] = useState(false)
@@ -140,37 +221,30 @@ function DevLogin() {
   return (
     <section aria-labelledby="dev-login" className="bg-ground p-5">
       <h2 id="dev-login">Development login</h2>
-      {state.status === 'loading' && <Loading what="login options" />}
-      {state.status === 'error' && <ErrorMessage error={state.error} onRetry={reload} />}
-      {state.status === 'ready' && !state.data.dev_login_enabled && (
-        <p className="mt-2">Development login is turned off on this server.</p>
-      )}
-      {state.status === 'ready' && state.data.dev_login_enabled && (
-        <form onSubmit={handleSubmit} className="mt-2 space-y-3.5">
-          <p>For testing on your own computer. These people are made up, so no password is needed.</p>
-          <div>
-            <label htmlFor="dev-user" className="label">
-              Log in as
-            </label>
-            <select
-              id="dev-user"
-              className="field min-h-12"
-              value={username}
-              onChange={(event) => setUsername(event.target.value as DevUserName)}
-            >
-              {DEV_USERS.map((user) => (
-                <option key={user.username} value={user.username}>
-                  {user.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          {error && <ErrorMessage error={error} />}
-          <button type="submit" className="button w-full" aria-disabled={sending}>
-            {sending ? 'Logging in…' : 'Log in'}
-          </button>
-        </form>
-      )}
+      <form onSubmit={handleSubmit} className="mt-2 space-y-3.5">
+        <p>For testing on your own computer. These people are made up, so no password is needed.</p>
+        <div>
+          <label htmlFor="dev-user" className="label">
+            Log in as
+          </label>
+          <select
+            id="dev-user"
+            className="field min-h-12"
+            value={username}
+            onChange={(event) => setUsername(event.target.value as DevUserName)}
+          >
+            {DEV_USERS.map((user) => (
+              <option key={user.username} value={user.username}>
+                {user.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        {error && <ErrorMessage error={error} />}
+        <button type="submit" className="button w-full" aria-disabled={sending}>
+          {sending ? 'Logging in…' : 'Log in'}
+        </button>
+      </form>
     </section>
   )
 }

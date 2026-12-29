@@ -72,10 +72,17 @@ export interface AuditEventPage {
   next_cursor: string | null
 }
 
+/** Where people log in with Google or GitHub. The key is public. */
+export interface AuthService {
+  url: string
+  public_key: string
+}
+
 export interface Health {
   status: 'ok'
   storage: 'memory' | 'postgres'
   dev_login_enabled: boolean
+  auth: AuthService | null
 }
 
 export type DevUserName = 'alice' | 'bob' | 'auditor' | 'admin'

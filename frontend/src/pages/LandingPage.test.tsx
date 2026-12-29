@@ -10,6 +10,7 @@ beforeEach(() => {
     status: 'ok',
     storage: 'memory',
     dev_login_enabled: true,
+    auth: null,
   })
   render(
     <MemoryRouter initialEntries={['/']}>

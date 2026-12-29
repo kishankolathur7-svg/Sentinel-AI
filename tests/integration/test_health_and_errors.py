@@ -2,7 +2,20 @@ def test_health_needs_no_login(client, database_url):
     response = client.get("health")
     assert response.status_code == 200
     storage = "postgres" if database_url else "memory"
-    assert response.json() == {"status": "ok", "storage": storage, "dev_login_enabled": True}
+    assert response.json() == {
+        "status": "ok",
+        "storage": storage,
+        "dev_login_enabled": True,
+        "auth": None,
+    }
+
+
+def test_health_tells_the_website_where_people_log_in(app, client):
+    app.state.settings.auth_public_key = "sb_publishable_test"
+    assert client.get("health").json()["auth"] == {
+        "url": "https://auth.test",
+        "public_key": "sb_publishable_test",
+    }
 
 
 def test_unknown_url_uses_the_error_format(client, assert_error):
