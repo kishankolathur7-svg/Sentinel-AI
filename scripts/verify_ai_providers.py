@@ -1,4 +1,3 @@
-
 """Make live requests to verify the configured AI providers."""
 
 import sys
@@ -35,9 +34,7 @@ def main() -> None:
 
     print(f"Checking {settings.llm_provider} language model...")
 
-    response = llm.generate(
-        "Reply with exactly: Sentinel AI connection successful."
-    )
+    response = llm.generate("Reply with exactly: Sentinel AI connection successful.")
 
     print("LLM connection: SUCCESS")
     print(f"Model: {response.model}")
@@ -46,9 +43,7 @@ def main() -> None:
 
     print("\nChecking embedding provider...")
 
-    embedding = embedder.embed(
-        "Sentinel AI real embedding connection test."
-    )
+    embedding = embedder.embed("Sentinel AI real embedding connection test.")
 
     print("Embedding connection: SUCCESS")
     print(f"Model: {embedding.model}")
