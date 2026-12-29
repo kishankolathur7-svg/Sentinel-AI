@@ -1,0 +1,537 @@
+/*
+ * On a computer, everything up to the example task fits on one screen, so sizes follow the
+ * height of the window (svh). Windows lower than about 640 pixels still scroll a little.
+ */
+.first-screen {
+  --disc: 316px;
+}
+
+.first-screen-title {
+  font-size: clamp(4.6rem, 14.6vw, 13.25rem);
+}
+
+.first-screen-intro {
+  margin: 1.75rem 0 2.25rem;
+}
+
+@media (width >= 57rem) {
+  .first-screen {
+    --disc: clamp(260px, 34svh, 340px);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 100svh;
+    padding-bottom: 3svh;
+  }
+
+  .first-screen-title {
+    font-size: clamp(4.6rem, min(14.6vw, 39svh - 10rem), 16rem);
+  }
+
+  .first-screen-intro {
+    margin: 0;
+  }
+}
+
+/* The example task: a line from left to right, or from top to bottom on a narrow screen. */
+.route {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr var(--disc) 0.9fr;
+}
+
+.route-stop {
+  position: relative;
+  height: var(--disc);
+}
+
+.route-line {
+  position: absolute;
+  inset: calc(var(--disc) / 2 - 7px) 0 auto;
+  height: 14px;
+  background: var(--color-ink);
+}
+
+.route-stop:first-child .route-line {
+  left: 20px;
+}
+
+.route-stop:last-child .route-line {
+  right: auto;
+  width: 80px;
+}
+
+.route-circle {
+  position: absolute;
+  top: calc(var(--disc) / 2 - 24px);
+  left: 0;
+  width: 48px;
+  height: 48px;
+  border: 10px solid var(--color-ink);
+  border-radius: 50%;
+  background: white;
+}
+
+.route-above,
+.route-below {
+  position: absolute;
+  left: 0;
+  padding-right: 20px;
+}
+
+.route-above {
+  bottom: calc(var(--disc) / 2 + 38px);
+}
+
+.route-below {
+  top: calc(var(--disc) / 2 + 38px);
+}
+
+.route-stop:last-child :is(.route-circle, .route-above, .route-below) {
+  left: 60px;
+  padding-right: 0;
+}
+
+/* The way to the last stop is grey. A black line on top of it appears after "Approve". */
+.route-stop:last-child .route-line {
+  background: var(--color-off);
+}
+
+.route-stop:last-child .route-line::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  background: var(--color-ink);
+}
+
+.route-ahead .route-line::after {
+  scale: 0 1;
+}
+
+.route-ahead .route-circle {
+  border-color: var(--color-off);
+}
+
+.route-question {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: var(--disc);
+  height: var(--disc);
+  padding: 20px;
+  border-radius: 50%;
+  background: var(--color-signal);
+  color: white;
+  text-align: center;
+}
+
+.route-question-title {
+  font-size: calc(var(--disc) * 0.152);
+}
+
+/* The team: five big stops on one line. */
+.crew {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.crew li {
+  position: relative;
+  padding-right: 24px;
+}
+
+.crew-line {
+  position: absolute;
+  top: 78px;
+  right: 0;
+  left: 0;
+  height: 14px;
+  background: var(--color-ink);
+}
+
+.crew li:last-child .crew-line {
+  right: 50%;
+}
+
+.crew-circle {
+  position: relative;
+  display: block;
+  width: 170px;
+  max-width: 100%;
+  height: 170px;
+  border: 10px solid var(--color-ink);
+  border-radius: 50%;
+  background: var(--color-ground);
+}
+
+@media (width < 57rem) {
+  .route {
+    display: block;
+  }
+
+  .route-stop {
+    height: auto;
+    min-height: 124px;
+    padding-left: 72px;
+  }
+
+  .route-stop .route-line,
+  .route-stop:last-child .route-line {
+    inset: 0 auto 0 17px;
+    width: 14px;
+    height: auto;
+  }
+
+  .route-stop:first-child .route-line {
+    top: 20px;
+    left: 17px;
+  }
+
+  .route-stop:last-child .route-line {
+    bottom: auto;
+    height: 40px;
+  }
+
+  .route-stop .route-circle,
+  .route-stop:last-child .route-circle {
+    top: 16px;
+    left: 0;
+  }
+
+  .route-ahead .route-line::after {
+    scale: 1 0;
+  }
+
+  .route-above,
+  .route-below {
+    position: static;
+  }
+
+  .route-above {
+    padding-top: 22px;
+  }
+
+  .route-below {
+    padding-top: 4px;
+  }
+
+  .route-stop.route-turn {
+    padding-left: 0;
+  }
+
+  .crew {
+    display: block;
+  }
+
+  .crew li {
+    display: flex;
+    gap: 20px;
+    padding: 0 0 28px;
+  }
+
+  .crew-line,
+  .crew li:last-child .crew-line {
+    top: 0;
+    right: auto;
+    bottom: 0;
+    left: 48px;
+    width: 14px;
+    height: auto;
+  }
+
+  .crew li:last-child .crew-line {
+    bottom: 50%;
+  }
+
+  .crew-circle {
+    flex: none;
+    width: 110px;
+    height: 110px;
+  }
+}
+
+.back-to-top {
+  position: absolute;
+  right: clamp(1rem, 2vw, 1.75rem);
+  bottom: 1.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 60px;
+  height: 60px;
+  border: 8px solid var(--color-ink);
+  border-radius: 50%;
+  background: white;
+}
+
+.back-to-top:hover {
+  scale: 1.1;
+}
+
+.back-to-top-away {
+  visibility: hidden;
+  scale: 0;
+}
+
+/* On a phone it is smaller, so it does not cover the last button. */
+@media (width < 57rem) {
+  .back-to-top {
+    bottom: 0.5rem;
+    width: 48px;
+    height: 48px;
+    border-width: 6px;
+  }
+}
+
+/*
+ * Movement. Every animation ends in the normal look above, so without it nothing is missing,
+ * for example for people who asked for less motion.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  /* 1. When the page opens, the line travels from stop to stop. The red circle arrives last. */
+  .route-stop {
+    --start: 0s;
+    --hidden-line: 0 1;
+  }
+
+  .route-stop:nth-child(2) {
+    --start: 0.35s;
+  }
+
+  .route-stop:nth-child(3) {
+    --start: 0.7s;
+  }
+
+  .route-stop:nth-child(4) {
+    --start: 1.05s;
+  }
+
+  .route-stop:nth-child(5) {
+    --start: 1.6s;
+  }
+
+  .route-line {
+    transform-origin: 0 0;
+    animation: draw 0.35s linear var(--start) backwards;
+  }
+
+  .route-circle {
+    animation: arrive 0.35s cubic-bezier(0.3, 1.5, 0.6, 1) var(--start) backwards;
+  }
+
+  /* Here the line arrives at the circle, instead of leaving from it. */
+  .route-stop:last-child .route-circle {
+    animation-delay: 1.8s;
+  }
+
+  .route-question {
+    animation: arrive 0.6s cubic-bezier(0.2, 0.9, 0.2, 1) 1.15s backwards;
+  }
+
+  @keyframes draw {
+    from {
+      scale: var(--hidden-line);
+    }
+  }
+
+  /* 2. After "Approve", the line runs on to the last stop. */
+  .route-line::after {
+    transition: scale 0.4s linear;
+  }
+
+  .route-circle {
+    transition: border-color 0.2s 0.3s;
+  }
+
+  /*
+   * 3. The parts further down play once, when you scroll to them. Until then the hook
+   * usePlayOnScroll gives them the class "waiting", which holds them at their first moment.
+   */
+  .waiting,
+  .waiting * {
+    animation-play-state: paused !important;
+  }
+
+  /* The three signs act out what they mean, one after the other. */
+  .sign {
+    --start: 0s;
+  }
+
+  .sign-blocked {
+    --start: 0.9s;
+  }
+
+  .sign-waits {
+    --start: 1.6s;
+  }
+
+  .sign-line {
+    stroke-dasharray: 1;
+    animation: trace 0.4s linear var(--start) backwards;
+  }
+
+  .sign-runs .sign-line {
+    animation-duration: 0.9s;
+  }
+
+  .sign circle,
+  .sign-wall {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  .sign-runs circle {
+    animation: arrive 0.35s cubic-bezier(0.3, 1.5, 0.6, 1) 0.35s backwards;
+  }
+
+  .sign-wall {
+    animation: slam 0.3s cubic-bezier(0.3, 1.9, 0.6, 1) calc(var(--start) + 0.35s) backwards;
+  }
+
+  .sign-waits circle {
+    animation: ask 1.1s ease-out calc(var(--start) + 0.35s) backwards;
+  }
+
+  /* The trips: the line is drawn, and each stop appears when the line reaches it. */
+  .trip-line {
+    transform-origin: 0 0;
+    animation: draw-across 1.1s linear backwards;
+  }
+
+  .trip-stop {
+    animation: arrive 0.35s cubic-bezier(0.3, 1.5, 0.6, 1) calc(var(--part) * 1.1s) backwards;
+  }
+
+  /* The record turns its rows over like a station board. */
+  .board li {
+    animation: turn-over 0.5s ease-out backwards;
+  }
+
+  .board li:nth-child(2) {
+    animation-delay: 0.16s;
+  }
+
+  .board li:nth-child(3) {
+    animation-delay: 0.32s;
+  }
+
+  .board li:nth-child(4) {
+    animation-delay: 0.48s;
+  }
+
+  .board li:nth-child(5) {
+    animation-delay: 0.64s;
+  }
+
+  /* The roles: each branch starts when the main line has reached it. */
+  .role-lines :is(path, line) {
+    stroke-dasharray: 1;
+    animation: trace 0.4s linear backwards;
+  }
+
+  .role-lines .role-line-main {
+    animation-duration: 0.9s;
+  }
+
+  .role-lines .role-line-2 {
+    animation-delay: 0.45s;
+  }
+
+  .role-lines .role-line-3 {
+    animation-delay: 0.9s;
+  }
+
+  /* The team: the line runs from person to person. */
+  .crew li {
+    --start: 0s;
+    --hidden-line: 0 1;
+  }
+
+  .crew li:nth-child(2) {
+    --start: 0.35s;
+  }
+
+  .crew li:nth-child(3) {
+    --start: 0.7s;
+  }
+
+  .crew li:nth-child(4) {
+    --start: 1.05s;
+  }
+
+  .crew li:nth-child(5) {
+    --start: 1.4s;
+  }
+
+  .crew-line {
+    transform-origin: 0 0;
+    animation: draw 0.35s linear var(--start) backwards;
+  }
+
+  .crew-circle {
+    animation: arrive 0.45s cubic-bezier(0.3, 1.4, 0.6, 1) var(--start) backwards;
+  }
+
+  .last-circle {
+    animation: grow 1.4s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+
+  .back-to-top {
+    transition:
+      scale 0.25s cubic-bezier(0.3, 1.5, 0.6, 1),
+      visibility 0.25s;
+  }
+
+  /* Links to a part of this page slide there. */
+  html:has(.landing) {
+    scroll-behavior: smooth;
+  }
+
+  @keyframes slam {
+    from {
+      scale: 1 0;
+    }
+  }
+
+  @keyframes ask {
+    0% {
+      scale: 0;
+    }
+
+    45%,
+    60% {
+      scale: 1;
+    }
+
+    78% {
+      scale: 1.07;
+    }
+  }
+
+  @keyframes draw-across {
+    from {
+      scale: 0 1;
+    }
+  }
+
+  @keyframes turn-over {
+    from {
+      transform: perspective(40rem) rotateX(-90deg);
+    }
+  }
+
+  @keyframes grow {
+    from {
+      scale: 0.08;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (width < 57rem) {
+  .route-stop,
+  .crew li {
+    --hidden-line: 1 0;
+  }
+}

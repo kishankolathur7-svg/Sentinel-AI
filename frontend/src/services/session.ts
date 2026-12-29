@@ -1,10 +1,12 @@
-import type { Role } from '../types/api'
+import type { AuthService, Role } from '../types/api'
 
 /** Who is logged in. Kept only until this browser tab closes. */
 export interface Session {
   accessToken: string
   name: string
   role: Role
+  /** Where the token is renewed. Only tests leave it out. */
+  authService?: AuthService
 }
 
 /** Matches the check on GET /audit/events. The API decides; this only hides what would fail. */

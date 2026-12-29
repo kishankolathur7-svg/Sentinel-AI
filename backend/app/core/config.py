@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     auth_jwks_url: str | None = None
     auth_issuer: str | None = None
     auth_audience: str = "authenticated"
+    # The website gets this key from the API, so everyone can see it.
+    auth_public_key: str | None = None
 
     # Database
     database_url: str | None = Field(default=None, repr=False)
@@ -66,7 +68,14 @@ class Settings(BaseSettings):
             and not self.auth_jwks_url.startswith("https://")
         ):
             raise ValueError("AUTH_JWKS_URL must start with https:// in production")
-
+        if self.auth_public_key:
+            if not self.auth_issuer:
+                raise ValueError("AUTH_PUBLIC_KEY also needs AUTH_JWKS_URL and AUTH_ISSUER")
+            if not self.auth_public_key.startswith("sb_publishable_"):
+                raise ValueError(
+                    "AUTH_PUBLIC_KEY must be the key that starts with sb_publishable_. "
+                    "Everyone can see it, so never use a secret key here"
+                )
         return self
 
     @model_validator(mode="after")

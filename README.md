@@ -47,7 +47,8 @@ macOS or Linux:
 cp .env.example .env
 ```
 
-The copied values work as they are on your own computer. Never commit `.env`.
+To log in, `.env` also needs `AUTH_JWKS_URL`, `AUTH_ISSUER` and `AUTH_PUBLIC_KEY`. Ask P1 for the
+team's values, or do "Set up login" below. Never commit `.env`.
 
 ### 4. Start
 
@@ -62,10 +63,11 @@ The first time takes a few minutes. Then open:
 
 ### 5. Try it
 
-1. Under **Development login**, choose Alice and select **Log in**.
-2. Select **New task**, choose a CSV file, type a question and select **Create task**.
+1. Select **Log in**, then use Google, GitHub or your email.
+2. Select **New task**, type a question, choose a CSV file and select **Start the task**.
 3. You see the task with the status **Queued** and the label **Mock**.
-4. Copy the page address, log out, log in as Bob and open that address. Bob sees "Task not found".
+4. Copy the page address, log out, log in with another account and open that address. You see
+   "Task not found".
 
 Press `Ctrl+C` in the terminal to stop.
 
@@ -123,8 +125,7 @@ npm ci
 npm run dev
 ```
 
-Open <http://localhost:5173>. Saving a backend file restarts the API, so you will need to log in
-again.
+Open <http://localhost:5173>. Saving a backend file restarts the API.
 
 ## Connect the database
 
@@ -143,6 +144,37 @@ Docker brings its own database, so skip this if you use Docker. Without Docker, 
 ```
 
 Restart the API. <http://localhost:8000/api/v1/health> now shows `"storage":"postgres"`.
+
+## Set up login
+
+You need the Supabase project from "Connect the database". Without this, nobody can log in to the
+website. Email login is on from the start in Supabase; Google and GitHub are optional.
+
+1. In Supabase, open **Authentication**, **URL Configuration** and add
+   `http://localhost:5173/**` under **Redirect URLs**.
+2. For GitHub, [create an OAuth app](https://github.com/settings/applications/new). For Google,
+   [create a web client](https://console.cloud.google.com/auth/clients/create). Both ask for a
+   callback address: `https://YOUR-PROJECT.supabase.co/auth/v1/callback`.
+3. In Supabase, open **Authentication**, **Sign In / Providers**. Switch on GitHub or Google and
+   paste its client ID and secret. The secret belongs only there, never in `.env` or in the code.
+4. In `.env`, set `AUTH_JWKS_URL`, `AUTH_ISSUER` and `AUTH_PUBLIC_KEY`. The examples in that file
+   show what they look like. Restart the API.
+5. For email login, set up your own email sender under **Authentication**, **Emails**, **SMTP
+   Settings**. Without it, Supabase sends only a few emails an hour, and only to members of your
+   Supabase team, so nobody else can confirm an account or get a new password.
+
+To see who has an account, open **Table Editor** in Supabase, choose the schema **app** and open
+**users**. It shows each person's email, name, login methods, role and last login. It is a copy, so
+changing it has no effect.
+
+Everyone who logs in is a normal user. To make someone an auditor or admin, run this in the
+Supabase **SQL Editor**. It works from their next login:
+
+```sql
+update auth.users
+set raw_app_meta_data = raw_app_meta_data || '{"role": "auditor"}'
+where email = 'person@example.com';
+```
 
 ## Run the checks
 
@@ -189,7 +221,9 @@ GitHub Actions runs the same checks on every pull request.
 | "The server did not answer" in the app | The API is not running. Look at its terminal for an error. |
 | "The database cannot be reached" | Check `DATABASE_URL` in `.env`, and that the Supabase project is not paused. |
 | The API log says `relation "app.tasks" does not exist` | The tables are missing. Run the command in "Connect the database". |
-| "Your login has ended" | The API restarted. Log in again. |
+| "Your login has ended" | Log in again. |
+| "Login is not set up on this server yet" | Do "Set up login", then restart the API. |
+| "We cannot send email to this address yet" | Do step 5 of "Set up login". |
 | PowerShell blocks `npm` with a "scripts is disabled" message | Type `npm.cmd` instead of `npm` |
 | The database refuses a changed password | The old one is saved. `docker compose down --volumes` deletes the local database and uploads, then start again. |
 
@@ -210,6 +244,7 @@ GitHub Actions runs the same checks on every pull request.
 
 ## Before using this in production
 
-Set `APP_ENV=production`, `DEV_AUTH_ENABLED=false`, `DATABASE_URL`, `AUTH_JWKS_URL` and `AUTH_ISSUER`. The API
-refuses to start if development login is on in production. The Supabase project must use
-asymmetric JWT signing keys (ES256 or RS256); the older shared-secret tokens are not accepted.
+Set `APP_ENV=production`, `DEV_AUTH_ENABLED=false`, `DATABASE_URL`, `AUTH_JWKS_URL`,
+`AUTH_ISSUER` and `AUTH_PUBLIC_KEY`. The API refuses to start if development login is on in
+production. The Supabase project must use asymmetric JWT signing keys (ES256 or RS256); the older
+shared-secret tokens are not accepted.

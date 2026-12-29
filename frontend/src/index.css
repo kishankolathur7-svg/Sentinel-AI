@@ -1,70 +1,157 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/sofia-sans';
+@import '@fontsource-variable/sofia-sans-extra-condensed';
 
-/* Colours borrow from accounting: ink, green-striped ledger paper and the auditor's red pencil. */
+/*
+ * The look comes from a metro map: work runs along a thick line and stops at circles.
+ * A big red circle or panel (signal) means one thing only: a person has to act.
+ */
 @theme {
-  --color-ink: #17395c;
-  --color-text: #1d2935;
-  --color-muted: #51606e;
-  --color-line: #a9b9b0;
-  --color-stripe: #e4f0e6;
-  --color-desk: #f3f6f5;
-  --color-pencil: #a8201a;
-  --color-pencil-soft: #fbe9e7;
-  --color-pass: #1b6338;
-  --color-wait: #7a4b00;
-  --color-wait-soft: #fff1cf;
-  --font-sans: 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --color-ink: #151515;
+  --color-ground: #dbdcde;
+  --color-signal: #d62818;
+  --color-muted: #4a4a4c;
+  --color-soft: #c8c8ca;
+  --color-off: #8c8d90;
+  --color-error: #b51f11;
+  --font-sans: 'Sofia Sans Variable', 'Helvetica Neue', Arial, sans-serif;
+  --font-sign: 'Sofia Sans Extra Condensed Variable', 'Arial Narrow', sans-serif;
 }
 
 @layer base {
   body {
-    @apply bg-desk text-text;
+    @apply bg-ground text-[1.0625rem] leading-[1.4] text-ink;
   }
 
   a {
-    @apply text-ink underline underline-offset-2 hover:decoration-2;
+    @apply underline underline-offset-4 hover:opacity-85;
   }
 
   :focus-visible {
-    outline: 3px solid var(--color-ink);
-    outline-offset: 2px;
+    outline: 3px solid #2f7de1;
+    outline-offset: 3px;
   }
 
   h1:focus {
     outline: none;
   }
 
+  h1,
+  h2,
+  h3 {
+    @apply font-sign font-extrabold text-balance;
+  }
+
   h1 {
-    @apply text-3xl font-semibold tracking-tight text-ink;
+    @apply text-[clamp(3.5rem,6.4vw,5.5rem)] leading-[0.88] tracking-[-0.015em];
   }
 
   h2 {
-    @apply text-lg font-semibold text-ink;
+    @apply text-[2.375rem] leading-[0.95];
   }
 }
 
 @layer components {
+  .button,
+  .button-quiet {
+    @apply inline-flex min-h-12 cursor-pointer items-center justify-center rounded-full border-2 border-ink px-6 font-bold no-underline hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-wait aria-disabled:opacity-60;
+  }
+
   .button {
-    @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded-sm bg-ink px-5 font-semibold text-white no-underline hover:bg-ink/90 aria-disabled:cursor-wait aria-disabled:opacity-60;
+    @apply bg-ink text-white;
   }
 
   .button-quiet {
-    @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded-sm border border-ink bg-white px-4 font-semibold text-ink hover:bg-stripe aria-disabled:cursor-wait aria-disabled:opacity-60;
+    @apply bg-transparent text-ink;
   }
 
   .field {
-    @apply block w-full rounded-sm border border-muted bg-white px-3 py-2 disabled:cursor-not-allowed disabled:border-dashed disabled:border-line disabled:bg-desk aria-invalid:border-2 aria-invalid:border-pencil;
+    @apply block w-full rounded-none border-2 border-ink bg-white px-4 py-2.5 disabled:cursor-not-allowed disabled:border-off disabled:bg-ground aria-invalid:border-error;
   }
 
   .label {
-    @apply mb-1 block font-semibold;
+    @apply mb-1.5 block font-semibold;
   }
 
   .hint {
-    @apply mb-2 text-sm text-muted;
+    @apply mb-3 text-muted;
   }
 
   .field-error {
-    @apply mt-1 font-semibold text-pencil;
+    @apply mt-2 font-bold text-error empty:hidden;
+  }
+
+  /* The main menu, drawn as a line with one stop for each page. */
+  .menu a {
+    @apply relative flex min-h-17 items-center pl-13 text-lg text-white no-underline;
+  }
+
+  .menu a::before {
+    content: '';
+    @apply absolute inset-y-0 left-3 w-2 bg-white;
+  }
+
+  .menu li:first-child a::before {
+    @apply top-1/2;
+  }
+
+  .menu li:last-child a::before {
+    @apply bottom-1/2;
+  }
+
+  .menu a::after {
+    content: '';
+    @apply absolute top-1/2 left-4 size-6 -translate-1/2 rounded-full border-[6px] border-white bg-ink;
+  }
+
+  .menu a[aria-current='page'] {
+    @apply font-bold;
+  }
+
+  .menu a[aria-current='page']::after {
+    @apply size-8 bg-white;
+  }
+
+  @media (width < 54rem) {
+    .menu a {
+      @apply h-17 min-h-0 justify-center pt-10 pl-0 text-base;
+    }
+
+    .menu a::before,
+    .menu li:first-child a::before,
+    .menu li:last-child a::before {
+      @apply inset-x-0 top-4 bottom-auto h-2 w-auto;
+    }
+
+    .menu li:first-child a::before {
+      @apply left-1/2;
+    }
+
+    .menu li:last-child a::before {
+      @apply right-1/2;
+    }
+
+    .menu a::after {
+      @apply top-5 left-1/2;
+    }
+  }
+}
+
+/* Animations that several pages use: a stop appears, and a line is drawn. */
+@keyframes arrive {
+  from {
+    scale: 0;
+  }
+}
+
+@keyframes trace {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
   }
 }

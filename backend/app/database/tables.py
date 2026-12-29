@@ -19,7 +19,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 
 # Not named after the database user, because PostgreSQL treats a schema with that name specially.
 SCHEMA = "app"
@@ -97,13 +97,20 @@ def _task_id(table: str, **options) -> Column:
     return Column("task_id", Uuid, key, nullable=False, **options)
 
 
-# P1: filled when real login is connected. `id` is the `sub` claim of the login token.
+# P1: everyone who made an account. The database copies them from Supabase's `auth.users` at every
+# login (migration 0003), so changes made here are overwritten. `id` is the `sub` claim of the login
+# token. To change a role, see README.md.
 users = Table(
     "users",
     metadata,
     Column("id", Uuid, primary_key=True),
+    Column("email", Text, nullable=True),
+    Column("name", Text, nullable=True),
+    # For example {google,github,email}
+    Column("login_methods", ARRAY(Text), nullable=False, server_default="{}"),
     Column("role", Text, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("last_login_at", DateTime(timezone=True), nullable=True),
     CheckConstraint("role IN ('user', 'auditor', 'admin')", name="ck_users_role"),
 )
 

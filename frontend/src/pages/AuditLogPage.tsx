@@ -21,7 +21,10 @@ function describe(eventType: string) {
 export function AuditLogPage() {
   const user = useSession()
   return (
-    <Page title="Audit log">
+    <Page
+      title="Audit log"
+      intro="Who uploaded a file or created a task, newest first. Nobody can change or delete these events."
+    >
       {/* This only saves a pointless request. The API is what protects the data. */}
       {user && canReadAuditLog(user.role) ? (
         <AuditLog />
@@ -38,13 +41,13 @@ function AuditLog() {
   const [action, setAction] = useState('')
   return (
     <>
-      <div className="mb-4 flex items-center gap-3">
+      <div className="mb-5 flex items-center gap-3">
         <label htmlFor="action" className="font-semibold">
           Action
         </label>
         <select
           id="action"
-          className="field min-h-11 w-auto"
+          className="field min-h-12 w-auto"
           value={action}
           onChange={(event) => setAction(event.target.value)}
         >
@@ -80,6 +83,8 @@ function EventList({ type }: { type?: string }) {
   return <EventTable firstPage={state.data} type={type} />
 }
 
+const CELL = 'block py-0.5 lg:table-cell lg:py-4 lg:pr-7'
+
 function EventTable({ firstPage, type }: { firstPage: AuditEventPage; type?: string }) {
   const { items, hasMore, loadMore, loadingMore, error } = usePages(firstPage, (cursor) =>
     api.listAuditEvents({ type, cursor }),
@@ -87,38 +92,43 @@ function EventTable({ firstPage, type }: { firstPage: AuditEventPage; type?: str
 
   return (
     <>
-      {/* Focusable, so that the keyboard can scroll it sideways on a narrow screen. */}
-      <div
-        role="region"
-        aria-label="Audit events"
-        tabIndex={0}
-        className="overflow-x-auto border-y-2 border-ink bg-white"
-      >
-        <table className="w-full min-w-3xl text-left">
-          <thead className="border-b border-ink">
-            <tr>
+      {/* On narrow screens each row becomes a small block. The roles keep it a table for screen readers. */}
+      <div className="bg-ink px-[clamp(1.1rem,2.6vw,2.25rem)] py-3 text-white">
+        <table role="table" className="block w-full text-left lg:table">
+          <thead role="rowgroup" className="sr-only text-soft lg:not-sr-only lg:table-header-group">
+            <tr role="row">
               {['Time', 'Action', 'User id', 'Item'].map((heading) => (
-                <th key={heading} scope="col" className="px-4 py-3 font-semibold">
+                <th key={heading} role="columnheader" scope="col" className="py-3 pr-7 font-semibold">
                   {heading}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup" className="block lg:table-row-group">
             {items.map((event) => (
-              <tr key={event.id} className="align-top odd:bg-stripe">
-                <td className="px-4 py-3 whitespace-nowrap">
+              <tr
+                key={event.id}
+                role="row"
+                className="block border-white/25 py-4 not-first:border-t lg:table-row lg:border-t lg:align-baseline"
+              >
+                <td role="cell" className={`${CELL} text-soft whitespace-nowrap`}>
                   <DateTime value={event.created_at} />
                 </td>
-                <td className="px-4 py-3 font-semibold whitespace-nowrap">{describe(event.event_type)}</td>
-                <td className="px-4 py-3 text-sm break-all">{event.actor_id ?? 'System'}</td>
-                <td className="px-4 py-3 text-sm break-all">{describeItem(event)}</td>
+                <td role="cell" className={`${CELL} font-sign text-[1.75rem] leading-none font-bold lg:whitespace-nowrap`}>
+                  {describe(event.event_type)}
+                </td>
+                <td role="cell" className={`${CELL} text-base break-all`}>
+                  {event.actor_id ?? 'System'}
+                </td>
+                <td role="cell" className={`${CELL} text-base break-all text-soft`}>
+                  {describeItem(event)}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <div className="mt-4 space-y-4">
+      <div className="mt-5 space-y-4">
         {error && <ErrorMessage error={error} />}
         {hasMore && (
           <button
