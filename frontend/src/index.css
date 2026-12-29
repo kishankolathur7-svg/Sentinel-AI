@@ -112,6 +112,24 @@
     @apply size-8 bg-white;
   }
 
+  /* A stop of its own, away from the line. */
+  .profile-link {
+    @apply flex min-h-11 min-w-0 items-center gap-2 text-base text-white no-underline min-[54rem]:gap-6 min-[54rem]:pl-1 min-[54rem]:text-lg;
+  }
+
+  .profile-link::before {
+    content: '';
+    @apply size-4.5 flex-none rounded-full border-5 border-white min-[54rem]:size-6 min-[54rem]:border-6;
+  }
+
+  .profile-link[aria-current='page'] {
+    @apply font-bold;
+  }
+
+  .profile-link[aria-current='page']::before {
+    @apply bg-white;
+  }
+
   @media (width < 54rem) {
     .menu a {
       @apply h-17 min-h-0 justify-center pt-10 pl-0 text-base;

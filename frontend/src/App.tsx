@@ -9,6 +9,7 @@ import { LoginPage } from './pages/LoginPage'
 import { NewPasswordPage } from './pages/NewPasswordPage'
 import { NewTaskPage } from './pages/NewTaskPage'
 import { AnalyticsPage } from './pages/PlaceholderPages'
+import { ProfilePage } from './pages/ProfilePage'
 import { SignUpPage } from './pages/SignUpPage'
 import { TaskDetailPage } from './pages/TaskDetailPage'
 import { TasksPage } from './pages/TasksPage'
@@ -30,6 +31,7 @@ export function App() {
         <Route path="/tasks/new" element={<NewTaskPage />} />
         <Route path="/tasks/:taskId" element={<TaskDetailPage />} />
         <Route path="/audit" element={<AuditLogPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
         <Route path="/analytics" element={<AnalyticsPage />} />
         <Route
           path="*"
