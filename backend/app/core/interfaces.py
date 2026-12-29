@@ -28,6 +28,16 @@ class LLMGateway(Protocol):
     def generate(self, prompt: str) -> LLMResponse: ...
 
 
+class EmbeddingResponse(Contract):
+    vector: list[float]
+    model: str
+    is_mock: bool
+
+
+class Embedder(Protocol):
+    def embed(self, text: str) -> EmbeddingResponse: ...
+
+
 class RetrievedChunk(Contract):
     document_id: UUID
     text: str
