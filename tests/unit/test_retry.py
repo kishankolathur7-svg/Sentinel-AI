@@ -1,21 +1,17 @@
-
 import asyncio
+from unittest.mock import AsyncMock, Mock
 
 import pytest
-
-from unittest.mock import Mock, AsyncMock
-
+from backend.app.reliability.exceptions import (
+    InvalidResponseError,
+    OperationTimeoutError,
+    RetryExhaustedError,
+    ServiceUnavailableError,
+    ToolExecutionError,
+)
 from backend.app.reliability.retry import (
     RetryConfig,
     retry,
-)
-
-from backend.app.reliability.exceptions import (
-    ServiceUnavailableError,
-    OperationTimeoutError,
-    InvalidResponseError,
-    ToolExecutionError,
-    RetryExhaustedError,
 )
 
 
@@ -42,15 +38,18 @@ def test_default_configuration():
     assert config.max_delay == 10.0
 
 
-@pytest.mark.parametrize("settings", [
-    {"max_attempts": 0},
-    {"max_attempts": -1},
-    {"max_attempts": 2.5},
-    {"initial_delay": -1},
-    {"backoff_multiplier": 0.5},
-    {"max_delay": 0.5},
-    {"initial_delay": float("nan")},
-])
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"max_attempts": 0},
+        {"max_attempts": -1},
+        {"max_attempts": 2.5},
+        {"initial_delay": -1},
+        {"backoff_multiplier": 0.5},
+        {"max_delay": 0.5},
+        {"initial_delay": float("nan")},
+    ],
+)
 def test_invalid_configuration(settings):
 
     with pytest.raises(ValueError):
@@ -61,9 +60,7 @@ def test_success_on_first_attempt(mock_sleep):
 
     operation = Mock(return_value="Success")
 
-    wrapped = retry(
-        safe_to_retry=True
-    )(operation)
+    wrapped = retry(safe_to_retry=True)(operation)
 
     assert wrapped() == "Success"
     assert operation.call_count == 1
@@ -80,9 +77,7 @@ def test_success_after_retry(mock_sleep):
         ]
     )
 
-    wrapped = retry(
-        safe_to_retry=True
-    )(operation)
+    wrapped = retry(safe_to_retry=True)(operation)
 
     assert wrapped() == "Success"
     assert operation.call_count == 2
@@ -92,18 +87,11 @@ def test_success_after_retry(mock_sleep):
 
 def test_retry_exhaustion(mock_sleep):
 
-    operation = Mock(
-        side_effect=ServiceUnavailableError()
-    )
+    operation = Mock(side_effect=ServiceUnavailableError())
 
-    wrapped = retry(
-        safe_to_retry=True
-    )(operation)
+    wrapped = retry(safe_to_retry=True)(operation)
 
-    with pytest.raises(
-        RetryExhaustedError
-    ) as captured:
-
+    with pytest.raises(RetryExhaustedError) as captured:
         wrapped()
 
     assert operation.call_count == 3
@@ -118,9 +106,7 @@ def test_retry_exhaustion(mock_sleep):
 
 def test_exponential_backoff(mock_sleep):
 
-    operation = Mock(
-        side_effect=ServiceUnavailableError()
-    )
+    operation = Mock(side_effect=ServiceUnavailableError())
 
     config = RetryConfig(max_attempts=4)
 
@@ -132,19 +118,14 @@ def test_exponential_backoff(mock_sleep):
     with pytest.raises(RetryExhaustedError):
         wrapped()
 
-    delays = [
-        call.args[0]
-        for call in mock_sleep.call_args_list
-    ]
+    delays = [call.args[0] for call in mock_sleep.call_args_list]
 
     assert delays == [1.0, 2.0, 4.0]
 
 
 def test_maximum_delay(mock_sleep):
 
-    operation = Mock(
-        side_effect=ServiceUnavailableError()
-    )
+    operation = Mock(side_effect=ServiceUnavailableError())
 
     config = RetryConfig(
         max_attempts=5,
@@ -161,31 +142,27 @@ def test_maximum_delay(mock_sleep):
     with pytest.raises(RetryExhaustedError):
         wrapped()
 
-    delays = [
-        call.args[0]
-        for call in mock_sleep.call_args_list
-    ]
+    delays = [call.args[0] for call in mock_sleep.call_args_list]
 
     assert delays == [1.0, 2.0, 3.0, 3.0]
 
 
-@pytest.mark.parametrize("error_class", [
-    InvalidResponseError,
-    ToolExecutionError,
-    RetryExhaustedError,
-])
+@pytest.mark.parametrize(
+    "error_class",
+    [
+        InvalidResponseError,
+        ToolExecutionError,
+        RetryExhaustedError,
+    ],
+)
 def test_non_retryable_exception(
     mock_sleep,
     error_class,
 ):
 
-    operation = Mock(
-        side_effect=error_class()
-    )
+    operation = Mock(side_effect=error_class())
 
-    wrapped = retry(
-        safe_to_retry=True
-    )(operation)
+    wrapped = retry(safe_to_retry=True)(operation)
 
     with pytest.raises(error_class):
         wrapped()
@@ -197,13 +174,9 @@ def test_non_retryable_exception(
 
 def test_unexpected_exception(mock_sleep):
 
-    operation = Mock(
-        side_effect=ValueError("Unexpected error")
-    )
+    operation = Mock(side_effect=ValueError("Unexpected error"))
 
-    wrapped = retry(
-        safe_to_retry=True
-    )(operation)
+    wrapped = retry(safe_to_retry=True)(operation)
 
     with pytest.raises(ValueError):
         wrapped()
@@ -215,9 +188,7 @@ def test_unexpected_exception(mock_sleep):
 
 def test_retry_disabled_by_default(mock_sleep):
 
-    operation = Mock(
-        side_effect=ServiceUnavailableError()
-    )
+    operation = Mock(side_effect=ServiceUnavailableError())
 
     wrapped = retry()(operation)
 
@@ -245,20 +216,14 @@ def test_function_metadata():
         """Generate a report."""
         return "Report"
 
-    assert generate_report.__name__ == (
-        "generate_report"
-    )
+    assert generate_report.__name__ == ("generate_report")
 
-    assert generate_report.__doc__ == (
-        "Generate a report."
-    )
+    assert generate_report.__doc__ == ("Generate a report.")
 
 
 def test_single_attempt(mock_sleep):
 
-    operation = Mock(
-        side_effect=ServiceUnavailableError()
-    )
+    operation = Mock(side_effect=ServiceUnavailableError())
 
     config = RetryConfig(max_attempts=1)
 
@@ -285,9 +250,7 @@ async def test_async_success(monkeypatch):
         sleeper,
     )
 
-    operation = AsyncMock(
-        return_value="Success"
-    )
+    operation = AsyncMock(return_value="Success")
 
     @retry(safe_to_retry=True)
     async def task():
@@ -336,9 +299,7 @@ async def test_async_exhaustion(monkeypatch):
         sleeper,
     )
 
-    operation = AsyncMock(
-        side_effect=ServiceUnavailableError()
-    )
+    operation = AsyncMock(side_effect=ServiceUnavailableError())
 
     @retry(safe_to_retry=True)
     async def task():
@@ -361,9 +322,7 @@ async def test_async_cancellation(monkeypatch):
         sleeper,
     )
 
-    operation = AsyncMock(
-        side_effect=asyncio.CancelledError()
-    )
+    operation = AsyncMock(side_effect=asyncio.CancelledError())
 
     @retry(safe_to_retry=True)
     async def task():

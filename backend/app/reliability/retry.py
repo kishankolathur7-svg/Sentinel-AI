@@ -1,21 +1,18 @@
-
 import asyncio
 import math
 import time
-
 from dataclasses import dataclass
 from functools import wraps
 from inspect import iscoroutinefunction
 
 from .exceptions import (
-    SentinelError,
     RetryExhaustedError,
+    SentinelError,
 )
 
 
 @dataclass(frozen=True)
 class RetryConfig:
-
     max_attempts: int = 3
     initial_delay: float = 1.0
     backoff_multiplier: float = 2.0
@@ -23,13 +20,8 @@ class RetryConfig:
 
     def __post_init__(self):
 
-        if (
-            type(self.max_attempts) is not int
-            or self.max_attempts < 1
-        ):
-            raise ValueError(
-                "max_attempts must be a positive integer"
-            )
+        if type(self.max_attempts) is not int or self.max_attempts < 1:
+            raise ValueError("max_attempts must be a positive integer")
 
         values = (
             self.initial_delay,
@@ -38,24 +30,16 @@ class RetryConfig:
         )
 
         if not all(math.isfinite(value) for value in values):
-            raise ValueError(
-                "Retry settings must be finite"
-            )
+            raise ValueError("Retry settings must be finite")
 
         if self.initial_delay < 0:
-            raise ValueError(
-                "initial_delay cannot be negative"
-            )
+            raise ValueError("initial_delay cannot be negative")
 
         if self.backoff_multiplier < 1:
-            raise ValueError(
-                "backoff_multiplier must be at least 1"
-            )
+            raise ValueError("backoff_multiplier must be at least 1")
 
         if self.max_delay < self.initial_delay:
-            raise ValueError(
-                "max_delay cannot be less than initial_delay"
-            )
+            raise ValueError("max_delay cannot be less than initial_delay")
 
 
 def retry(
@@ -75,15 +59,11 @@ def retry(
 
                 delay = config.initial_delay
 
-                for attempt in range(
-                    1, config.max_attempts + 1
-                ):
-
+                for attempt in range(1, config.max_attempts + 1):
                     try:
                         return await func(*args, **kwargs)
 
                     except SentinelError as error:
-
                         if not safe_to_retry or not error.retryable:
                             raise
 
@@ -104,15 +84,11 @@ def retry(
 
             delay = config.initial_delay
 
-            for attempt in range(
-                1, config.max_attempts + 1
-            ):
-
+            for attempt in range(1, config.max_attempts + 1):
                 try:
                     return func(*args, **kwargs)
 
                 except SentinelError as error:
-
                     if not safe_to_retry or not error.retryable:
                         raise
 

@@ -1,18 +1,12 @@
-
 from dataclasses import dataclass
 from functools import wraps
 from inspect import iscoroutinefunction
-from typing import Generic, TypeVar
 
 from .exceptions import (
-    ServiceUnavailableError,
     OperationTimeoutError,
     RetryExhaustedError,
+    ServiceUnavailableError,
 )
-
-
-T = TypeVar("T")
-
 
 FALLBACK_EXCEPTIONS = (
     ServiceUnavailableError,
@@ -22,8 +16,7 @@ FALLBACK_EXCEPTIONS = (
 
 
 @dataclass(frozen=True)
-class FallbackResult(Generic[T]):
-
+class FallbackResult[T]:
     value: T
     used_fallback: bool
     primary_error_code: str | None = None
@@ -36,38 +29,22 @@ def with_fallback(
 ):
 
     if not callable(fallback_func):
-
-        raise TypeError(
-            "fallback_func must be callable"
-        )
+        raise TypeError("fallback_func must be callable")
 
     if type(safe_to_fallback) is not bool:
-
-        raise TypeError(
-            "safe_to_fallback must be a boolean"
-        )
+        raise TypeError("safe_to_fallback must be a boolean")
 
     def decorator(func):
 
         if func is fallback_func:
-
-            raise ValueError(
-                "Primary and fallback functions "
-                "must be different"
-            )
+            raise ValueError("Primary and fallback functions must be different")
 
         primary_is_async = iscoroutinefunction(func)
 
-        fallback_is_async = iscoroutinefunction(
-            fallback_func
-        )
+        fallback_is_async = iscoroutinefunction(fallback_func)
 
         if primary_is_async != fallback_is_async:
-
-            raise TypeError(
-                "Primary and fallback functions "
-                "must use the same execution style"
-            )
+            raise TypeError("Primary and fallback functions must use the same execution style")
 
         if primary_is_async:
 
@@ -75,7 +52,6 @@ def with_fallback(
             async def async_wrapper(*args, **kwargs):
 
                 try:
-
                     value = await func(
                         *args,
                         **kwargs,
@@ -87,7 +63,6 @@ def with_fallback(
                     )
 
                 except FALLBACK_EXCEPTIONS as error:
-
                     if not safe_to_fallback:
                         raise
 
@@ -108,7 +83,6 @@ def with_fallback(
         def sync_wrapper(*args, **kwargs):
 
             try:
-
                 value = func(
                     *args,
                     **kwargs,
@@ -120,7 +94,6 @@ def with_fallback(
                 )
 
             except FALLBACK_EXCEPTIONS as error:
-
                 if not safe_to_fallback:
                     raise
 

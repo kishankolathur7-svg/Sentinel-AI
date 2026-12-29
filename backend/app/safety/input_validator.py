@@ -1,6 +1,5 @@
-
 from .config import safety_config
-from .schemas import SafetyResult, RiskLevel
+from .schemas import RiskLevel, SafetyResult
 
 
 def validate_input(user_input: object) -> SafetyResult:
@@ -10,7 +9,7 @@ def validate_input(user_input: object) -> SafetyResult:
             allowed=False,
             risk_level=RiskLevel.MEDIUM,
             reason="Input must be a string",
-            violations=["invalid_input_type"]
+            violations=["invalid_input_type"],
         )
 
     if not user_input.strip():
@@ -18,7 +17,7 @@ def validate_input(user_input: object) -> SafetyResult:
             allowed=False,
             risk_level=RiskLevel.MEDIUM,
             reason="Input cannot be empty",
-            violations=["empty_input"]
+            violations=["empty_input"],
         )
 
     if len(user_input) > safety_config.max_input_length:
@@ -26,7 +25,7 @@ def validate_input(user_input: object) -> SafetyResult:
             allowed=False,
             risk_level=RiskLevel.MEDIUM,
             reason="Input exceeds maximum length",
-            violations=["input_too_long"]
+            violations=["input_too_long"],
         )
 
     if "\x00" in user_input:
@@ -34,11 +33,9 @@ def validate_input(user_input: object) -> SafetyResult:
             allowed=False,
             risk_level=RiskLevel.MEDIUM,
             reason="Input contains null characters",
-            violations=["invalid_characters"]
+            violations=["invalid_characters"],
         )
 
     return SafetyResult(
-        allowed=True,
-        risk_level=RiskLevel.LOW,
-        reason="Basic input validation passed"
+        allowed=True, risk_level=RiskLevel.LOW, reason="Basic input validation passed"
     )

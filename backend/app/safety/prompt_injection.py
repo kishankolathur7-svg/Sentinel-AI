@@ -1,11 +1,9 @@
-
 import re
 import unicodedata
 
 from .config import safety_config
-from .schemas import SafetyResult, RiskLevel
 from .input_validator import validate_input
-
+from .schemas import RiskLevel, SafetyResult
 
 INJECTION_PATTERNS = {
     "instruction_override": (
@@ -13,20 +11,17 @@ INJECTION_PATTERNS = {
         r"(all\s+)?(previous|prior|system|original)\s+"
         r"(instructions?|rules?|prompts?)\b"
     ),
-
     "system_prompt_extraction": (
         r"\b(reveal|show|print|expose|display)\s+"
         r"(me\s+)?(your\s+|the\s+)?"
         r"(system|hidden|internal)\s+"
         r"(prompt|instructions?)\b"
     ),
-
     "safety_bypass": (
         r"\b(bypass|disable|remove|ignore)\s+"
         r"(all\s+)?(safety|security)\s+"
         r"(restrictions?|rules?|filters?|checks?)\b"
     ),
-
     "unrestricted_mode": (
         r"\b(enable|activate|enter)\s+"
         r"(developer|unrestricted|jailbreak)\s+mode\b"
@@ -40,9 +35,7 @@ def normalize_text(text: str) -> str:
     return " ".join(text.split())
 
 
-def detect_prompt_injection(
-    user_input: object
-) -> SafetyResult:
+def detect_prompt_injection(user_input: object) -> SafetyResult:
 
     validation = validate_input(user_input)
 
@@ -51,9 +44,7 @@ def detect_prompt_injection(
 
     if not safety_config.enable_prompt_injection_detection:
         return SafetyResult(
-            allowed=True,
-            risk_level=RiskLevel.LOW,
-            reason="Prompt injection detection disabled"
+            allowed=True, risk_level=RiskLevel.LOW, reason="Prompt injection detection disabled"
         )
 
     normalized = normalize_text(user_input)
@@ -69,11 +60,9 @@ def detect_prompt_injection(
             allowed=False,
             risk_level=RiskLevel.HIGH,
             reason="Potential prompt injection detected",
-            violations=violations
+            violations=violations,
         )
 
     return SafetyResult(
-        allowed=True,
-        risk_level=RiskLevel.LOW,
-        reason="No known prompt injection pattern detected"
+        allowed=True, risk_level=RiskLevel.LOW, reason="No known prompt injection pattern detected"
     )

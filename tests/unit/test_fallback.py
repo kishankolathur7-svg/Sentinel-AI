@@ -1,28 +1,22 @@
-
 import asyncio
+from unittest.mock import AsyncMock, Mock
 
 import pytest
-
-from unittest.mock import Mock, AsyncMock
-
+from backend.app.reliability.exceptions import (
+    InvalidResponseError,
+    OperationTimeoutError,
+    RetryExhaustedError,
+    ServiceUnavailableError,
+    ToolExecutionError,
+)
 from backend.app.reliability.fallback import (
     FallbackResult,
     with_fallback,
 )
-
-from backend.app.reliability.exceptions import (
-    ServiceUnavailableError,
-    OperationTimeoutError,
-    RetryExhaustedError,
-    InvalidResponseError,
-    ToolExecutionError,
-)
-
 from backend.app.reliability.retry import (
     RetryConfig,
     retry,
 )
-
 from backend.app.reliability.timeout import (
     TimeoutConfig,
     with_timeout,
@@ -100,12 +94,15 @@ def test_eligible_fallback(
     backup.assert_called_once()
 
 
-@pytest.mark.parametrize("error_class", [
-    InvalidResponseError,
-    ToolExecutionError,
-    PermissionError,
-    ValueError,
-])
+@pytest.mark.parametrize(
+    "error_class",
+    [
+        InvalidResponseError,
+        ToolExecutionError,
+        PermissionError,
+        ValueError,
+    ],
+)
 def test_ineligible_fallback(error_class):
 
     backup = Mock(return_value="Backup")
@@ -139,9 +136,7 @@ def test_fallback_disabled_by_default():
 
 def test_fallback_failure():
 
-    backup = Mock(
-        side_effect=OperationTimeoutError()
-    )
+    backup = Mock(side_effect=OperationTimeoutError())
 
     @with_fallback(
         backup,
@@ -150,10 +145,7 @@ def test_fallback_failure():
     def primary():
         raise ServiceUnavailableError()
 
-    with pytest.raises(
-        OperationTimeoutError
-    ) as captured:
-
+    with pytest.raises(OperationTimeoutError) as captured:
         primary()
 
     assert isinstance(
@@ -195,13 +187,9 @@ def test_function_metadata():
         """Generate a report."""
         return "Report"
 
-    assert generate_report.__name__ == (
-        "generate_report"
-    )
+    assert generate_report.__name__ == ("generate_report")
 
-    assert generate_report.__doc__ == (
-        "Generate a report."
-    )
+    assert generate_report.__doc__ == ("Generate a report.")
 
 
 def test_invalid_fallback_function():
@@ -216,7 +204,6 @@ def test_invalid_fallback_flag():
         return "Backup"
 
     with pytest.raises(TypeError):
-
         with_fallback(
             backup,
             safe_to_fallback="yes",
@@ -229,7 +216,6 @@ def test_same_function_rejected():
         return "Primary"
 
     with pytest.raises(ValueError):
-
         with_fallback(primary)(primary)
 
 
@@ -260,9 +246,7 @@ def test_sync_primary_async_fallback():
 @pytest.mark.asyncio
 async def test_async_primary_success():
 
-    backup = AsyncMock(
-        return_value="Backup"
-    )
+    backup = AsyncMock(return_value="Backup")
 
     @with_fallback(
         backup,
@@ -282,9 +266,7 @@ async def test_async_primary_success():
 @pytest.mark.asyncio
 async def test_async_fallback_success():
 
-    backup = AsyncMock(
-        return_value="Backup"
-    )
+    backup = AsyncMock(return_value="Backup")
 
     @with_fallback(
         backup,
@@ -298,9 +280,7 @@ async def test_async_fallback_success():
     assert result.value == "Backup"
     assert result.used_fallback is True
 
-    assert result.primary_error_code == (
-        "SERVICE_UNAVAILABLE"
-    )
+    assert result.primary_error_code == ("SERVICE_UNAVAILABLE")
 
     backup.assert_awaited_once()
 
@@ -308,9 +288,7 @@ async def test_async_fallback_success():
 @pytest.mark.asyncio
 async def test_async_fallback_failure():
 
-    backup = AsyncMock(
-        side_effect=OperationTimeoutError()
-    )
+    backup = AsyncMock(side_effect=OperationTimeoutError())
 
     @with_fallback(
         backup,
@@ -320,7 +298,6 @@ async def test_async_fallback_failure():
         raise ServiceUnavailableError()
 
     with pytest.raises(OperationTimeoutError):
-
         await primary()
 
     backup.assert_awaited_once()
@@ -329,9 +306,7 @@ async def test_async_fallback_failure():
 @pytest.mark.asyncio
 async def test_async_cancellation():
 
-    backup = AsyncMock(
-        return_value="Backup"
-    )
+    backup = AsyncMock(return_value="Backup")
 
     @with_fallback(
         backup,
@@ -341,7 +316,6 @@ async def test_async_cancellation():
         raise asyncio.CancelledError()
 
     with pytest.raises(asyncio.CancelledError):
-
         await primary()
 
     backup.assert_not_awaited()
@@ -350,16 +324,13 @@ async def test_async_cancellation():
 @pytest.mark.asyncio
 async def test_async_fallback_disabled():
 
-    backup = AsyncMock(
-        return_value="Backup"
-    )
+    backup = AsyncMock(return_value="Backup")
 
     @with_fallback(backup)
     async def primary():
         raise ServiceUnavailableError()
 
     with pytest.raises(ServiceUnavailableError):
-
         await primary()
 
     backup.assert_not_awaited()
@@ -396,9 +367,7 @@ def test_fallback_after_retry_exhaustion():
     assert result.value == "Backup"
     assert result.used_fallback is True
 
-    assert result.primary_error_code == (
-        "RETRY_EXHAUSTED"
-    )
+    assert result.primary_error_code == ("RETRY_EXHAUSTED")
 
     backup.assert_called_once()
 
@@ -406,17 +375,13 @@ def test_fallback_after_retry_exhaustion():
 @pytest.mark.asyncio
 async def test_fallback_after_timeout():
 
-    backup = AsyncMock(
-        return_value="Backup"
-    )
+    backup = AsyncMock(return_value="Backup")
 
     @with_fallback(
         backup,
         safe_to_fallback=True,
     )
-    @with_timeout(
-        TimeoutConfig(timeout_seconds=0.01)
-    )
+    @with_timeout(TimeoutConfig(timeout_seconds=0.01))
     async def primary():
 
         await asyncio.sleep(10)
@@ -426,9 +391,7 @@ async def test_fallback_after_timeout():
     assert result.value == "Backup"
     assert result.used_fallback is True
 
-    assert result.primary_error_code == (
-        "OPERATION_TIMEOUT"
-    )
+    assert result.primary_error_code == ("OPERATION_TIMEOUT")
 
     backup.assert_awaited_once()
 
@@ -438,9 +401,7 @@ async def test_complete_reliability_workflow():
 
     calls = 0
 
-    backup = AsyncMock(
-        return_value="Backup response"
-    )
+    backup = AsyncMock(return_value="Backup response")
 
     @with_fallback(
         backup,
@@ -453,9 +414,7 @@ async def test_complete_reliability_workflow():
         ),
         safe_to_retry=True,
     )
-    @with_timeout(
-        TimeoutConfig(timeout_seconds=0.01)
-    )
+    @with_timeout(TimeoutConfig(timeout_seconds=0.01))
     async def primary():
 
         nonlocal calls
@@ -471,8 +430,6 @@ async def test_complete_reliability_workflow():
     assert result.value == "Backup response"
     assert result.used_fallback is True
 
-    assert result.primary_error_code == (
-        "RETRY_EXHAUSTED"
-    )
+    assert result.primary_error_code == ("RETRY_EXHAUSTED")
 
     backup.assert_awaited_once()

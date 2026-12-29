@@ -1,9 +1,9 @@
+from enum import StrEnum
 
-from enum import Enum
 from pydantic import BaseModel, Field
 
 
-class RiskLevel(str, Enum):
+class RiskLevel(StrEnum):
     LOW = "low"
     MEDIUM = "medium"
     HIGH = "high"

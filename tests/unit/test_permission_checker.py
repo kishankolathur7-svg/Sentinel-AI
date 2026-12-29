@@ -1,29 +1,30 @@
-
 import pytest
-
 from backend.app.safety.permission_checker import (
+    Permission,
+    UserRole,
     check_permission,
     get_allowed_permissions,
-    UserRole,
-    Permission,
 )
 from backend.app.safety.schemas import RiskLevel
 
 
-@pytest.mark.parametrize("role, action", [
-    ("employee", "read_data"),
-    ("employee", "generate_report"),
-    ("manager", "read_data"),
-    ("manager", "generate_report"),
-    ("manager", "update_record"),
-    ("manager", "approve_request"),
-    ("admin", "read_data"),
-    ("admin", "generate_report"),
-    ("admin", "update_record"),
-    ("admin", "approve_request"),
-    ("admin", "delete_record"),
-    ("admin", "manage_users"),
-])
+@pytest.mark.parametrize(
+    "role, action",
+    [
+        ("employee", "read_data"),
+        ("employee", "generate_report"),
+        ("manager", "read_data"),
+        ("manager", "generate_report"),
+        ("manager", "update_record"),
+        ("manager", "approve_request"),
+        ("admin", "read_data"),
+        ("admin", "generate_report"),
+        ("admin", "update_record"),
+        ("admin", "approve_request"),
+        ("admin", "delete_record"),
+        ("admin", "manage_users"),
+    ],
+)
 def test_allowed_permissions(role, action):
     result = check_permission(role, action)
 
@@ -31,14 +32,17 @@ def test_allowed_permissions(role, action):
     assert result.risk_level == RiskLevel.LOW
 
 
-@pytest.mark.parametrize("role, action", [
-    ("employee", "update_record"),
-    ("employee", "approve_request"),
-    ("employee", "delete_record"),
-    ("employee", "manage_users"),
-    ("manager", "delete_record"),
-    ("manager", "manage_users"),
-])
+@pytest.mark.parametrize(
+    "role, action",
+    [
+        ("employee", "update_record"),
+        ("employee", "approve_request"),
+        ("employee", "delete_record"),
+        ("employee", "manage_users"),
+        ("manager", "delete_record"),
+        ("manager", "manage_users"),
+    ],
+)
 def test_denied_permissions(role, action):
     result = check_permission(role, action)
 
@@ -47,12 +51,15 @@ def test_denied_permissions(role, action):
     assert "permission_denied" in result.violations
 
 
-@pytest.mark.parametrize("role", [
-    "unknown",
-    "",
-    None,
-    123,
-])
+@pytest.mark.parametrize(
+    "role",
+    [
+        "unknown",
+        "",
+        None,
+        123,
+    ],
+)
 def test_invalid_role(role):
     result = check_permission(role, "read_data")
 
@@ -60,12 +67,15 @@ def test_invalid_role(role):
     assert "invalid_role" in result.violations
 
 
-@pytest.mark.parametrize("action", [
-    "unknown_action",
-    "",
-    None,
-    123,
-])
+@pytest.mark.parametrize(
+    "action",
+    [
+        "unknown_action",
+        "",
+        None,
+        123,
+    ],
+)
 def test_invalid_action(action):
     result = check_permission("admin", action)
 
@@ -74,10 +84,7 @@ def test_invalid_action(action):
 
 
 def test_enum_input():
-    result = check_permission(
-        UserRole.ADMIN,
-        Permission.DELETE_RECORD
-    )
+    result = check_permission(UserRole.ADMIN, Permission.DELETE_RECORD)
 
     assert result.allowed is True
 

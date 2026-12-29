@@ -1,55 +1,47 @@
-
 import pytest
-
 from backend.app.evaluation.metrics import (
     EvaluationMetrics,
-    normalize_text,
-    tokenize,
-    exact_match,
-    token_overlap,
     calculate_metrics,
+    exact_match,
+    normalize_text,
+    token_overlap,
+    tokenize,
 )
 
 
 def test_normalize_case():
 
-    assert normalize_text(
-        "PYTHON"
-    ) == "python"
+    assert normalize_text("PYTHON") == "python"
 
 
 def test_normalize_whitespace():
 
-    assert normalize_text(
-        "  Python   is   powerful  "
-    ) == "python is powerful"
+    assert normalize_text("  Python   is   powerful  ") == "python is powerful"
 
 
 def test_normalize_unicode():
 
-    assert normalize_text(
-        "Ｐｙｔｈｏｎ"
-    ) == "python"
+    assert normalize_text("Ｐｙｔｈｏｎ") == "python"
 
 
-@pytest.mark.parametrize("value", [
-    None,
-    123,
-    [],
-    {},
-])
+@pytest.mark.parametrize(
+    "value",
+    [
+        None,
+        123,
+        [],
+        {},
+    ],
+)
 def test_invalid_input(value):
 
     with pytest.raises(TypeError):
-
         normalize_text(value)
 
 
 def test_tokenization():
 
-    assert tokenize(
-        "Python is powerful!"
-    ) == [
+    assert tokenize("Python is powerful!") == [
         "python",
         "is",
         "powerful",
@@ -58,9 +50,7 @@ def test_tokenization():
 
 def test_numeric_tokens():
 
-    assert tokenize(
-        "Python 3"
-    ) == [
+    assert tokenize("Python 3") == [
         "python",
         "3",
     ]
@@ -84,26 +74,35 @@ def test_exact_match_success(
     actual,
 ):
 
-    assert exact_match(
-        expected,
-        actual,
-    ) == 1.0
+    assert (
+        exact_match(
+            expected,
+            actual,
+        )
+        == 1.0
+    )
 
 
 def test_exact_match_failure():
 
-    assert exact_match(
-        "Python",
-        "Java",
-    ) == 0.0
+    assert (
+        exact_match(
+            "Python",
+            "Java",
+        )
+        == 0.0
+    )
 
 
 def test_exact_match_empty():
 
-    assert exact_match(
-        "",
-        "",
-    ) == 0.0
+    assert (
+        exact_match(
+            "",
+            "",
+        )
+        == 0.0
+    )
 
 
 def test_perfect_token_overlap():
@@ -269,16 +268,12 @@ def test_metric_score_range(
         result.f1_score,
     ]
 
-    assert all(
-        0.0 <= score <= 1.0
-        for score in scores
-    )
+    assert all(0.0 <= score <= 1.0 for score in scores)
 
 
 def test_calculate_metrics_invalid_input():
 
     with pytest.raises(TypeError):
-
         calculate_metrics(
             "Python",
             None,

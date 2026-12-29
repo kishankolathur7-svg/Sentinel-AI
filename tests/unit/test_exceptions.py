@@ -1,13 +1,11 @@
-
 import pytest
-
 from backend.app.reliability.exceptions import (
+    InvalidResponseError,
+    OperationTimeoutError,
+    RetryExhaustedError,
     SentinelError,
     ServiceUnavailableError,
-    OperationTimeoutError,
-    InvalidResponseError,
     ToolExecutionError,
-    RetryExhaustedError,
 )
 
 
@@ -50,11 +48,7 @@ def test_base_exception():
         ),
     ],
 )
-def test_exception_properties(
-    exception_class,
-    expected_code,
-    retryable
-):
+def test_exception_properties(exception_class, expected_code, retryable):
 
     error = exception_class()
 
@@ -67,20 +61,14 @@ def test_default_message():
 
     error = ServiceUnavailableError()
 
-    assert str(error) == (
-        "The requested service is temporarily unavailable."
-    )
+    assert str(error) == ("The requested service is temporarily unavailable.")
 
 
 def test_custom_message():
 
-    error = ServiceUnavailableError(
-        "Internal connection failed"
-    )
+    error = ServiceUnavailableError("Internal connection failed")
 
-    assert str(error) == (
-        "Internal connection failed"
-    )
+    assert str(error) == ("Internal connection failed")
 
 
 def test_exception_dictionary():
@@ -89,38 +77,32 @@ def test_exception_dictionary():
 
     assert error.to_dict() == {
         "error_code": "OPERATION_TIMEOUT",
-        "message": (
-            "The operation exceeded its time limit."
-        ),
+        "message": ("The operation exceeded its time limit."),
         "retryable": True,
     }
 
 
 def test_internal_message_not_exposed():
 
-    error = ServiceUnavailableError(
-        "Internal diagnostic information"
-    )
+    error = ServiceUnavailableError("Internal diagnostic information")
 
     response = error.to_dict()
 
-    assert response["message"] == (
-        error.default_message
-    )
+    assert response["message"] == (error.default_message)
 
-    assert (
-        "Internal diagnostic information"
-        not in str(response)
-    )
+    assert "Internal diagnostic information" not in str(response)
 
 
-@pytest.mark.parametrize("exception_class", [
-    ServiceUnavailableError,
-    OperationTimeoutError,
-    InvalidResponseError,
-    ToolExecutionError,
-    RetryExhaustedError,
-])
+@pytest.mark.parametrize(
+    "exception_class",
+    [
+        ServiceUnavailableError,
+        OperationTimeoutError,
+        InvalidResponseError,
+        ToolExecutionError,
+        RetryExhaustedError,
+    ],
+)
 def test_raise_and_catch(exception_class):
 
     with pytest.raises(SentinelError):
@@ -135,23 +117,14 @@ def test_specific_exception():
 
 def test_exception_chaining():
 
-    with pytest.raises(
-        ServiceUnavailableError
-    ) as captured:
-
+    with pytest.raises(ServiceUnavailableError) as captured:
         try:
-            raise ConnectionError(
-                "Connection failed"
-            )
+            raise ConnectionError("Connection failed")
 
         except ConnectionError as original_error:
-
             raise ServiceUnavailableError() from original_error
 
-    assert isinstance(
-        captured.value.__cause__,
-        ConnectionError
-    )
+    assert isinstance(captured.value.__cause__, ConnectionError)
 
 
 def test_retry_exhausted_not_retryable():
