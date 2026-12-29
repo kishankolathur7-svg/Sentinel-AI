@@ -1,0 +1,36 @@
+/*
+ * The picture next to the login plays once, when the page opens: the line travels down, each stop
+ * appears when the line reaches it, and the red circle grows. It ends in the normal look, so
+ * nothing is missing for people who asked for less motion.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .next-line {
+    stroke-dasharray: 1;
+    animation: trace 1.2s linear backwards;
+  }
+
+  .next-stop,
+  .next-circle {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: arrive 0.35s cubic-bezier(0.3, 1.5, 0.6, 1) 0.2s backwards;
+  }
+
+  .next-stop + .next-stop {
+    animation-delay: 0.37s;
+  }
+
+  .next-circle {
+    animation: arrive 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) 0.6s backwards;
+  }
+
+  .next-words {
+    animation: show-words 0.3s ease-out 1s backwards;
+  }
+
+  @keyframes show-words {
+    from {
+      opacity: 0;
+    }
+  }
+}

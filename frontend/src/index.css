@@ -137,6 +137,19 @@
   }
 }
 
+/* Animations that several pages use: a stop appears, and a line is drawn. */
+@keyframes arrive {
+  from {
+    scale: 0;
+  }
+}
+
+@keyframes trace {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;

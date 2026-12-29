@@ -1,7 +1,5 @@
 import type {
   AuditEventPage,
-  DevLoginResponse,
-  DevUserName,
   Document,
   ErrorDetail,
   Health,
@@ -77,9 +75,6 @@ function sendJson(body: unknown, headers: Record<string, string> = {}): RequestI
 
 export const api = {
   getHealth: () => call<Health>('/health'),
-
-  devLogin: (username: DevUserName) =>
-    call<DevLoginResponse>('/dev/login', sendJson({ username })),
 
   uploadDocument(file: File) {
     const form = new FormData()

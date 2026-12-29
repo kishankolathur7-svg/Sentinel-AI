@@ -1,6 +1,17 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { api } from './api'
-import { getAccessToken, getLoginAddress, logOut, prepareLogin } from './auth'
+import {
+  canSetPassword,
+  getAccessToken,
+  getLoginAddress,
+  logInWithEmail,
+  logOut,
+  prepareLogin,
+  sendConfirmationAgain,
+  sendPasswordLink,
+  setPassword,
+  signUp,
+} from './auth'
 import { session } from './session'
 
 // These tests use the real Supabase library. Only the network is made up.
@@ -61,6 +72,7 @@ afterEach(async () => {
   logOut()
   await vi.waitFor(() => expect(sessionStorage.getItem('sentinel-auth')).toBeNull())
   sessionStorage.clear()
+  localStorage.clear()
 })
 
 test('the GitHub button leads to Supabase, which sends people back to our login page', async () => {
@@ -72,12 +84,12 @@ test('the GitHub button leads to Supabase, which sends people back to our login 
 })
 
 test('only offers the logins that are switched on in Supabase', async () => {
-  expect(await prepareLogin(service, null)).toEqual({ providers: ['github'], failed: false })
+  expect(await prepareLogin(service, null)).toEqual({ methods: ['github', 'email'], failed: false })
 })
 
 test('says so when Supabase cannot be reached', async () => {
   delete answers['/settings']
-  expect(await prepareLogin(service, null)).toEqual({ providers: null, failed: false })
+  expect(await prepareLogin(service, null)).toEqual({ methods: null, failed: false })
 })
 
 test('coming back from GitHub logs the person in', async () => {
@@ -142,8 +154,86 @@ test('log out also tells Supabase, and nothing stays in the browser', async () =
   expect(sessionStorage.getItem('sentinel-auth')).toBeNull()
 })
 
-test('the development login needs no Supabase', async () => {
-  session.set({ accessToken: 'dev', name: 'Alice', role: 'user' })
-  expect(await getAccessToken()).toBe('dev')
-  expect(requests).toEqual([])
+const person = { name: 'Priya', email: 'priya@example.com', password: 'a long password' }
+
+function sent(path: string) {
+  const request = requests.find((one) => one.path.startsWith(path))
+  const address = new URL(request?.path ?? '', service.url)
+  return { body: JSON.parse(request?.body ?? '{}'), goesTo: address.searchParams.get('redirect_to') }
+}
+
+function refuse(code: string) {
+  const body = JSON.stringify({ code, message: 'Words from Supabase' })
+  const headers = { 'X-Supabase-Api-Version': '2024-01-01' }
+  return () => new Response(body, { status: 400, headers })
+}
+
+/** Supabase adds the address to return to, so match the start of the path. */
+function answer(path: string, response: () => Response) {
+  const back = path === '/recover' ? '/new-password' : '/login?confirmed=yes'
+  answers[`${path}?redirect_to=${encodeURIComponent(window.location.origin + back)}`] = response
+}
+
+test('email and password log the person in', async () => {
+  answers['/token?grant_type=password'] = () => json(login('mail'))
+  await logInWithEmail(service, person.email, person.password)
+  expect(session.get()).toMatchObject({ name: 'Priya', accessToken: login('mail').access_token })
+})
+
+test.each([
+  ['invalid_credentials', 'The email or password is wrong.'],
+  ['something_new', 'That did not work. Try again.'],
+])('a refused login (%s) is explained in our own words', async (code, message) => {
+  answers['/token?grant_type=password'] = refuse(code)
+  await expect(logInWithEmail(service, person.email, 'wrong')).rejects.toMatchObject({
+    code,
+    message,
+  })
+  expect(session.get()).toBeNull()
+})
+
+test('says so when Supabase does not answer', async () => {
+  await expect(logInWithEmail(service, person.email, person.password)).rejects.toThrow(
+    'did not answer',
+  )
+})
+
+test('a new account waits until the email is confirmed', async () => {
+  answer('/signup', () => json({ id: 'u1', email: person.email, app_metadata: {} }))
+  expect(await signUp(service, person)).toBe(true)
+  expect(session.get()).toBeNull()
+  expect(sent('/signup').body).toMatchObject({ data: { full_name: 'Priya' } })
+  expect(sent('/signup').goesTo).toBe(`${window.location.origin}/login?confirmed=yes`)
+})
+
+test('without email confirmation a new account is logged in at once', async () => {
+  answer('/signup', () => json(login('new')))
+  expect(await signUp(service, person)).toBe(false)
+  expect(session.get()?.name).toBe('Priya')
+})
+
+test('the confirmation can be sent again', async () => {
+  answer('/resend', () => json({}))
+  await sendConfirmationAgain(service, person.email)
+  expect(sent('/resend').body).toMatchObject({ type: 'signup', email: person.email })
+})
+
+test('a password link works in a new tab, and logs in only after the new password', async () => {
+  answer('/recover', () => json({}))
+  await sendPasswordLink(service, person.email)
+  sessionStorage.clear() // a new tab starts with an empty one
+
+  answers['/token?grant_type=pkce'] = () => json(login('link'))
+  expect(await canSetPassword(service, 'code-from-email')).toBe(true)
+  expect(session.get()).toBeNull()
+
+  answers['/user'] = () => json(login('link').user)
+  await setPassword(service, 'another long password')
+  expect(sent('/user').body).toMatchObject({ password: 'another long password' })
+  expect(session.get()?.name).toBe('Priya')
+})
+
+test('without a link or a login, nobody can set a password', async () => {
+  expect(await canSetPassword(service, null)).toBe(false)
+  expect(await canSetPassword(service, 'code-from-another-browser')).toBe(false)
 })

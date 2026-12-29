@@ -336,12 +336,6 @@
     }
   }
 
-  @keyframes arrive {
-    from {
-      scale: 0;
-    }
-  }
-
   /* 2. After "Approve", the line runs on to the last stop. */
   .route-line::after {
     transition: scale 0.4s linear;
@@ -493,12 +487,6 @@
   /* Links to a part of this page slide there. */
   html:has(.landing) {
     scroll-behavior: smooth;
-  }
-
-  @keyframes trace {
-    from {
-      stroke-dashoffset: 1;
-    }
   }
 
   @keyframes slam {

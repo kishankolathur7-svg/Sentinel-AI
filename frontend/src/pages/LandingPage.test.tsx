@@ -9,7 +9,6 @@ beforeEach(() => {
   vi.spyOn(api, 'getHealth').mockResolvedValue({
     status: 'ok',
     storage: 'memory',
-    dev_login_enabled: true,
     auth: null,
   })
   render(
