@@ -1,0 +1,65 @@
+/* The rows are as high as the drawing next to them, so each line starts at its own row. */
+.ways {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18.75rem;
+}
+
+.way {
+  display: grid;
+  grid-template-columns: 1.75rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.25rem 1.125rem;
+  height: 104px;
+}
+
+.way > svg {
+  width: 100%;
+  height: auto;
+}
+
+.way-line {
+  stroke-dasharray: 1;
+  transition: stroke-dashoffset 0.5s ease-out;
+  animation: trace 0.7s ease-out;
+}
+
+.way-line[data-on='false'] {
+  stroke-dashoffset: 1;
+  animation: none;
+}
+
+.ways-narrow {
+  display: none;
+}
+
+@media (width < 75rem) {
+  .ways {
+    grid-template-columns: minmax(0, 1fr) 62px;
+  }
+
+  .ways-wide {
+    display: none;
+  }
+
+  .ways-narrow {
+    display: block;
+  }
+
+  .way {
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+    align-content: center;
+    column-gap: 0.75rem;
+    height: 138px;
+  }
+
+  .way-action {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .way-line {
+    transition: none;
+  }
+}

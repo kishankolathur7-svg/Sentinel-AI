@@ -2,6 +2,8 @@ import {
   AuthClient,
   isAuthRetryableFetchError,
   type AuthError,
+  isAuthSessionMissingError,
+  type UserIdentity,
   type Session as Login,
 } from '@supabase/auth-js'
 import type { AuthService, Role } from '../types/api'
@@ -121,6 +123,11 @@ const REASONS: Record<string, string> = {
   over_request_rate_limit: 'Too many tries. Wait a few minutes, then try again.',
   weak_password: 'This password is too easy to guess. Choose a longer one.',
   same_password: 'This is already your password. Choose a new one.',
+  manual_linking_disabled:
+    'Connecting accounts is not switched on yet. An admin can do it in Supabase. README.md explains how.',
+  identity_already_exists: 'This account already belongs to another Sentinel AI user.',
+  single_identity_not_deletable: 'This is your only connected account, so it has to stay.',
+  reauthentication_needed: 'Log out, log in again, and then change your password.',
   signup_disabled: 'New accounts cannot be made right now.',
   user_banned: 'This account is blocked. Ask an admin for help.',
 }
@@ -201,10 +208,107 @@ export async function canSetPassword(service: AuthService, code: string | null) 
 export async function setPassword(service: AuthService, password: string) {
   checkNewPassword(password)
   const client = connect(service)
-  const { error } = await client.updateUser({ password })
+  // Supabase never tells us whether an account has a password, so remember it for the profile page.
+  const { error } = await client.updateUser({ password, data: { has_password: true } })
   check(error)
   const { data } = await client.getSession()
   if (data.session) session.set(toSession(service, data.session))
+}
+
+/** What the profile page shows. */
+export interface Account {
+  name: string
+  email: string
+  joinedAt: string
+  lastLoginAt: string | null
+  hasPassword: boolean
+  connections: Partial<Record<Provider, Connection>>
+  /** Supabase keeps at least one connected account, even for people who also have a password. */
+  canDisconnect: boolean
+}
+
+export interface Connection {
+  /** The email or user name at Google or GitHub. */
+  account: string
+  identity: UserIdentity
+}
+
+export async function getAccount(service: AuthService): Promise<Account> {
+  const { data, error } = await connect(service).getUser()
+  // Someone logged out on all devices, or the account is gone.
+  if (isAuthSessionMissingError(error)) session.set(null, 'refused')
+  check(error)
+  if (!data.user) throw new LoginError({ message: 'You are not logged in any more.' })
+  const { user } = data
+  const identities = user.identities ?? []
+  const connections: Account['connections'] = {}
+  for (const provider of ['google', 'github'] as const) {
+    const identity = identities.find((one) => one.provider === provider)
+    if (!identity) continue
+    const { user_name, email } = identity.identity_data ?? {}
+    connections[provider] = { account: String(user_name || email || 'Connected'), identity }
+  }
+  return {
+    name: getName(user),
+    email: user.email ?? '',
+    joinedAt: user.created_at,
+    lastLoginAt: user.last_sign_in_at ?? null,
+    hasPassword:
+      user.user_metadata.has_password === true || identities.some((one) => one.provider === 'email'),
+    connections,
+    canDisconnect: identities.length > 1,
+  }
+}
+
+export async function saveName(service: AuthService, name: string) {
+  const client = connect(service)
+  // Not full_name: Google and GitHub write their own name there at every login.
+  const { error } = await client.updateUser({ data: { display_name: name } })
+  check(error)
+  const { data } = await client.getSession()
+  if (data.session) session.set(toSession(service, data.session))
+}
+
+/** The address where people allow Google or GitHub. They come back to /profile with a code. */
+export async function getConnectAddress(service: AuthService, provider: Provider) {
+  const { data, error } = await connect(service).linkIdentity({
+    provider,
+    options: {
+      redirectTo: `${window.location.origin}/profile?connected=${provider}`,
+      skipBrowserRedirect: true,
+    },
+  })
+  check(error)
+  if (!data.url) throw new LoginError({ message: REASONS.manual_linking_disabled })
+  return data.url
+}
+
+/** Uses the code that people bring back. False when it does not work. */
+export async function finishConnecting(service: AuthService, code: string) {
+  const login = await redeem(service, code)
+  if (login) session.set(toSession(service, login))
+  return login !== null
+}
+
+export async function disconnect(service: AuthService, { identity }: Connection) {
+  const { error } = await connect(service).unlinkIdentity(identity)
+  check(error)
+}
+
+/** Explains the error code that Supabase puts in the address when connecting fails. */
+export function explainConnecting(code: string) {
+  return REASONS[code] ?? 'Connecting did not work. Try again.'
+}
+
+export async function logOutEverywhere(service: AuthService) {
+  const { error } = await connect(service).signOut({ scope: 'global' })
+  check(error)
+  session.set(null)
+}
+
+function getName({ user_metadata, email }: Login['user']) {
+  const { display_name, full_name, user_name } = user_metadata
+  return String(display_name || full_name || user_name || email || 'You')
 }
 
 function toSession(service: AuthService, login: Login): Session {
@@ -212,9 +316,7 @@ function toSession(service: AuthService, login: Login): Session {
   // Only a server can change app_metadata. People can edit user_metadata themselves, so it is
   // fine for a name but never for a role. The API checks the role again.
   const role = ROLES.find((known) => known === user.app_metadata.role) ?? 'user'
-  const { full_name, user_name } = user.user_metadata
-  const name = String(full_name || user_name || user.email || 'You')
-  return { accessToken: access_token, name, role, authService: service }
+  return { accessToken: access_token, name: getName(user), role, authService: service }
 }
 
 /** The token for the API. A Supabase token lasts an hour, so an old one is renewed first. */

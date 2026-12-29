@@ -157,6 +157,8 @@ website. Email login is on from the start in Supabase; Google and GitHub are opt
    callback address: `https://YOUR-PROJECT.supabase.co/auth/v1/callback`.
 3. In Supabase, open **Authentication**, **Sign In / Providers**. Switch on GitHub or Google and
    paste its client ID and secret. The secret belongs only there, never in `.env` or in the code.
+   To let people connect both to one account on their profile page, also switch on **Allow manual
+   linking** there.
 4. In `.env`, set `AUTH_JWKS_URL`, `AUTH_ISSUER` and `AUTH_PUBLIC_KEY`. The examples in that file
    show what they look like. Restart the API.
 5. For email login, set up your own email sender under **Authentication**, **Emails**, **SMTP

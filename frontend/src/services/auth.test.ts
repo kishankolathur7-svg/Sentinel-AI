@@ -2,11 +2,17 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { api } from './api'
 import {
   canSetPassword,
+  disconnect,
+  finishConnecting,
+  getAccount,
+  getConnectAddress,
   getAccessToken,
   getLoginAddress,
   logInWithEmail,
   logOut,
+  logOutEverywhere,
   prepareLogin,
+  saveName,
   sendConfirmationAgain,
   sendPasswordLink,
   setPassword,
@@ -156,10 +162,14 @@ test('log out also tells Supabase, and nothing stays in the browser', async () =
 
 const person = { name: 'Priya', email: 'priya@example.com', password: 'a long password' }
 
+function bodyOf(request?: { body: string }) {
+  return request && request.body !== 'undefined' ? request.body : '{}'
+}
+
 function sent(path: string) {
   const request = requests.find((one) => one.path.startsWith(path))
   const address = new URL(request?.path ?? '', service.url)
-  return { body: JSON.parse(request?.body ?? '{}'), goesTo: address.searchParams.get('redirect_to') }
+  return { body: JSON.parse(bodyOf(request)), goesTo: address.searchParams.get('redirect_to') }
 }
 
 function refuse(code: string) {
@@ -231,6 +241,92 @@ test('a password link works in a new tab, and logs in only after the new passwor
   await setPassword(service, 'another long password')
   expect(sent('/user').body).toMatchObject({ password: 'another long password' })
   expect(session.get()?.name).toBe('Priya')
+})
+
+const google = {
+  id: 'g',
+  identity_id: 'identity-google',
+  user_id: 'u1',
+  provider: 'google',
+  identity_data: { email: 'priya@gmail.test' },
+}
+const github = { ...google, identity_id: 'identity-github', provider: 'github' }
+
+test('the profile shows how someone can log in', async () => {
+  await comeBackFromGitHub()
+  const user = { ...login('first').user, created_at: '2026-12-29T10:00:00Z' }
+  answers['/user'] = () => json({ ...user, identities: [google] })
+  expect(await getAccount(service)).toMatchObject({
+    name: 'Priya',
+    email: 'priya@example.com',
+    hasPassword: false,
+    canDisconnect: false,
+    connections: { google: { account: 'priya@gmail.test' } },
+  })
+
+  github.identity_data = { ...google.identity_data, user_name: 'priya-codes' } as never
+  user.user_metadata = { ...user.user_metadata, has_password: true } as never
+  answers['/user'] = () => json({ ...user, identities: [google, github] })
+  expect(await getAccount(service)).toMatchObject({
+    hasPassword: true,
+    canDisconnect: true,
+    connections: { github: { account: 'priya-codes' } },
+  })
+})
+
+test('a chosen name wins over the name from Google', async () => {
+  await comeBackFromGitHub()
+  const { user } = login('first')
+  answers['/user'] = () =>
+    json({ ...user, user_metadata: { full_name: 'Priya', display_name: 'Pri' } })
+  await saveName(service, 'Pri')
+  expect(sent('/user').body).toMatchObject({ data: { display_name: 'Pri' } })
+  expect(session.get()?.name).toBe('Pri')
+})
+
+test('connecting GitHub leads to GitHub and back to the profile', async () => {
+  await comeBackFromGitHub()
+  const real = answers
+  answers = new Proxy(real, {
+    get: (all, path: string) =>
+      path.startsWith('/user/identities/authorize')
+        ? () => json({ url: 'https://github.test/allow' })
+        : all[path],
+  })
+  expect(await getConnectAddress(service, 'github')).toBe('https://github.test/allow')
+  const asked = sent('/user/identities/authorize')
+  expect(asked.goesTo).toBe(`${window.location.origin}/profile?connected=github`)
+
+  answers['/token?grant_type=pkce'] = () => json(login('connected'))
+  expect(await finishConnecting(service, 'code-connect')).toBe(true)
+  expect(session.get()?.accessToken).toBe(login('connected').access_token)
+})
+
+test('says so when connecting is not switched on in Supabase', async () => {
+  await comeBackFromGitHub()
+  answers = new Proxy(answers, {
+    get: (all, path: string) =>
+      path.startsWith('/user/identities/authorize') ? refuse('manual_linking_disabled') : all[path],
+  })
+  await expect(getConnectAddress(service, 'github')).rejects.toThrow('not switched on')
+})
+
+test('disconnecting removes only that account', async () => {
+  await comeBackFromGitHub()
+  answers['/user/identities/identity-github'] = () => json({})
+  await disconnect(service, { account: 'priya', identity: github })
+  expect(requests.map((request) => request.path)).toContain('/user/identities/identity-github')
+  expect(session.get()).not.toBeNull()
+})
+
+test('logging out on all devices needs an answer from Supabase', async () => {
+  await comeBackFromGitHub()
+  await expect(logOutEverywhere(service)).rejects.toThrow('did not answer')
+  expect(session.get()).not.toBeNull()
+
+  answers['/logout?scope=global'] = () => new Response(null, { status: 204 })
+  await logOutEverywhere(service)
+  expect(session.get()).toBeNull()
 })
 
 test('without a link or a login, nobody can set a password', async () => {

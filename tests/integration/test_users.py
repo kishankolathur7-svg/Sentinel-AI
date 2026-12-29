@@ -82,6 +82,12 @@ def test_a_google_login_is_saved_and_kept_up_to_date(db):
     assert person["last_login_at"] is not None
 
 
+def test_a_chosen_name_wins_over_the_name_from_google(db):
+    names = {"full_name": "Priya", "user_name": "priya-codes", "display_name": "Pri"}
+    sign_up(db, "chosen@example.com", GITHUB, names)
+    assert saved(db, "chosen@example.com")["name"] == "Pri"
+
+
 def test_nobody_can_give_themselves_a_role(db):
     sign_up(db, "sly@example.com", GITHUB, {"role": "admin"})
     assert saved(db, "sly@example.com")["role"] == "user"

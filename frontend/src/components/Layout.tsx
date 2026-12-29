@@ -1,6 +1,5 @@
 import { Link, Navigate, Outlet, useLocation } from 'react-router'
 import { useSession } from '../hooks/useSession'
-import { logOut } from '../services/auth'
 import { canReadAuditLog } from '../services/session'
 import { Logo } from './Logo'
 
@@ -48,19 +47,16 @@ export function Layout() {
             ))}
           </ul>
         </nav>
-        <div className="flex items-center gap-4 min-[54rem]:mt-auto min-[54rem]:block">
-          <p>
-            <strong className="block text-lg wrap-anywhere max-[54rem]:text-base">{user.name}</strong>
-            <span className="text-soft max-[54rem]:sr-only">Role: {user.role}</span>
-          </p>
-          <button
-            type="button"
-            className="min-h-11 cursor-pointer underline underline-offset-4"
-            onClick={() => logOut()}
-          >
-            Log out
-          </button>
-        </div>
+        <Link
+          to="/profile"
+          className="profile-link min-[54rem]:mt-auto"
+          aria-label={`${user.name}, your profile`}
+          aria-current={pathname === '/profile' ? 'page' : undefined}
+        >
+          <span className="min-w-0 wrap-anywhere max-[54rem]:max-w-36 max-[54rem]:truncate">
+            {user.name}
+          </span>
+        </Link>
       </header>
       <main
         id="main"
