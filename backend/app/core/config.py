@@ -12,24 +12,39 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env",
-        env_ignore_empty=True,  # `AUTH_ISSUER=` counts as "not set"
-        extra="ignore",  # `.env` also holds settings for other modules
-        hide_input_in_errors=True,  # an error must not print the database password
+        env_ignore_empty=True,
+        extra="ignore",
+        hide_input_in_errors=True,
     )
 
-    # Production is the default, so forgetting this setting can never switch on dev features.
+    # Application environment
     app_env: Literal["development", "production"] = "production"
     dev_auth_enabled: bool = False
 
+    # Authentication
     auth_jwks_url: str | None = None
     auth_issuer: str | None = None
     auth_audience: str = "authenticated"
     # The website gets this key from the API, so everyone can see it.
     auth_public_key: str | None = None
 
-    # Without it, data is kept in memory and lost on restart.
+    # Database
     database_url: str | None = Field(default=None, repr=False)
 
+    # --- Generative AI (P2) ---
+    llm_provider: str = "openai"
+    llm_model: str | None = None
+    llm_api_key: str | None = Field(default=None, repr=False)
+    llm_api_base_url: str = "https://api.openai.com/v1"
+    llm_timeout_seconds: int = Field(default=120, gt=0)
+
+    # --- Embeddings (P2) ---
+    embedding_model: str | None = None
+
+    # --- Local AI (Ollama) ---
+    ollama_base_url: str = "http://localhost:11434"
+
+    # File storage
     artifact_root: Path = Path("uploads")
 
     @model_validator(mode="after")
@@ -39,11 +54,14 @@ class Settings(BaseSettings):
 
         if bool(self.auth_jwks_url) != bool(self.auth_issuer):
             raise ValueError("Set both AUTH_JWKS_URL and AUTH_ISSUER, or neither")
+
         if not self.auth_jwks_url and not self.dev_auth_enabled:
             raise ValueError(
-                "Nobody could log in. Set AUTH_JWKS_URL and AUTH_ISSUER, or for local work set "
-                "APP_ENV=development and DEV_AUTH_ENABLED=true"
+                "Nobody could log in. Set AUTH_JWKS_URL and AUTH_ISSUER, "
+                "or for local work set APP_ENV=development and "
+                "DEV_AUTH_ENABLED=true"
             )
+
         if (
             self.app_env == "production"
             and self.auth_jwks_url
@@ -64,9 +82,10 @@ class Settings(BaseSettings):
     def check_database(self) -> Self:
         if self.app_env == "production" and not self.database_url:
             raise ValueError("Set DATABASE_URL. Without it, production would lose all data")
+
         return self
 
     @property
     def artifact_path(self) -> Path:
-        """A relative ARTIFACT_ROOT starts at the project root, wherever you run the API from."""
+        """Resolve relative artifact paths from the project root."""
         return PROJECT_ROOT / self.artifact_root
