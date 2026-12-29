@@ -185,9 +185,10 @@ function answer(path: string, response: () => Response) {
 }
 
 test('email and password log the person in', async () => {
-  answers['/token?grant_type=password'] = () => json(login('mail'))
+  const result = login('mail')
+  answers['/token?grant_type=password'] = () => json(result)
   await logInWithEmail(service, person.email, person.password)
-  expect(session.get()).toMatchObject({ name: 'Priya', accessToken: login('mail').access_token })
+  expect(session.get()).toMatchObject({ name: 'Priya', accessToken: result.access_token })
 })
 
 test.each([
