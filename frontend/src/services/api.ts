@@ -10,6 +10,7 @@ import type {
   TaskPage,
   TaskStatus,
 } from '../types/api'
+import { getAccessToken, logOut } from './auth'
 import { session } from './session'
 
 const BASE = '/api/v1'
@@ -30,7 +31,15 @@ export class ApiError extends Error {
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
-  const token = session.get()?.accessToken
+  let token: string | undefined
+  try {
+    token = await getAccessToken()
+  } catch {
+    throw new ApiError(0, {
+      code: 'AUTH_UNAVAILABLE',
+      message: 'The login service did not answer. Check your internet connection, then try again.',
+    })
+  }
   if (token) headers.set('Authorization', `Bearer ${token}`)
 
   let response: Response
@@ -46,7 +55,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   // Log out only if the token that failed is still the one in use.
   if (response.status === 401 && token && session.get()?.accessToken === token) {
-    session.set(null, 'refused')
+    logOut('refused')
   }
   throw body?.error ? new ApiError(response.status, body.error) : unreachable(response.status)
 }
