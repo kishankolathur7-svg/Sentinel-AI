@@ -5,7 +5,7 @@ export interface Session {
   accessToken: string
   name: string
   role: Role
-  /** Missing for the development login. */
+  /** Where the token is renewed. Only tests leave it out. */
   authService?: AuthService
 }
 
