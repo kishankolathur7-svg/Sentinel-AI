@@ -5,7 +5,7 @@ import pytest
 
 from app.core.interfaces import EmbeddingResponse, IntentPrediction, LLMResponse, RetrievedChunk
 from app.schemas.common import utc_now
-from app.schemas.document import ContentType, Document
+from app.schemas.document import ContentType, Document, DocumentStatus
 from app.schemas.task import Task, TaskStatus
 from app.workflows import (
     WorkflowContext,
@@ -51,6 +51,8 @@ def make_task_and_doc(
         content_type=content_type,
         size_bytes=len(content),
         sha256=hashlib.sha256(content).hexdigest(),
+        status=DocumentStatus.READY,
+        error=None,
         created_at=now,
     )
     task = Task(

@@ -6,7 +6,7 @@ import pytest
 from app.agents.planner import TaskPlanner
 from app.core.interfaces import ToolCall
 from app.schemas.common import utc_now
-from app.schemas.document import ContentType, Document
+from app.schemas.document import ContentType, Document, DocumentStatus
 from app.schemas.task import Task, TaskStatus
 
 
@@ -38,6 +38,8 @@ def make_document(owner_id, **changes) -> Document:
         "content_type": ContentType.PDF,
         "size_bytes": 1024,
         "sha256": "a" * 64,
+        "status": DocumentStatus.READY,
+        "error": None,
         "created_at": utc_now(),
     }
     return Document(**(fields | changes))

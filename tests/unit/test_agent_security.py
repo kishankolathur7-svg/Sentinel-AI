@@ -13,7 +13,7 @@ from app.core.interfaces import (
 )
 from app.schemas.approval import Approval, ApprovalStatus
 from app.schemas.common import utc_now
-from app.schemas.document import ContentType, Document
+from app.schemas.document import ContentType, Document, DocumentStatus
 from app.schemas.task import Task, TaskStatus
 from app.workflows import WorkflowContext, run_document_qa
 
@@ -67,6 +67,8 @@ def make_doc(owner_id, content: bytes = b"safe text"):
         content_type=ContentType.TXT,
         size_bytes=len(content),
         sha256=hashlib.sha256(content).hexdigest(),
+        status=DocumentStatus.READY,
+        error=None,
         created_at=utc_now(),
     )
 
@@ -134,6 +136,8 @@ def test_approval_argument_tampering_is_rejected():
         content_type=ContentType.CSV,
         size_bytes=len(content),
         sha256=hashlib.sha256(content).hexdigest(),
+        status=DocumentStatus.READY,
+        error=None,
         created_at=utc_now(),
     )
     task = make_task("Analyze this CSV file", owner_id=owner, document_id=doc.id)
@@ -180,6 +184,8 @@ def test_expired_replayed_and_cancelled_approvals_are_rejected():
         content_type=ContentType.CSV,
         size_bytes=len(content),
         sha256=hashlib.sha256(content).hexdigest(),
+        status=DocumentStatus.READY,
+        error=None,
         created_at=utc_now(),
     )
     task = make_task("Analyze this CSV file", owner_id=owner, document_id=doc.id)

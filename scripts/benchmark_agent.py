@@ -21,7 +21,7 @@ from app.agents import AgentRunnerConfig, SentinelAgentRunner
 from app.core.interfaces import PolicyDecision, PolicyOutcome, ToolCall
 from app.core.mocks import MockPolicyEngine
 from app.schemas.common import utc_now
-from app.schemas.document import ContentType, Document
+from app.schemas.document import ContentType, Document, DocumentStatus
 from app.schemas.task import Task, TaskStatus
 
 
@@ -90,6 +90,8 @@ def run_benchmark(
                 content_type=ContentType.CSV,
                 size_bytes=len(csv_bytes),
                 sha256=csv_hash,
+                status=DocumentStatus.READY,
+                error=None,
                 created_at=utc_now(),
             )
             task = _make_task("Analyze this CSV file", owner_id=owner, document_id=doc.id)

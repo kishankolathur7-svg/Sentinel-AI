@@ -7,7 +7,7 @@ from app.core.interfaces import PolicyDecision, PolicyOutcome, ToolCall
 from app.core.mocks import MockPolicyEngine
 from app.safety.safety_pipeline import SafetyPipeline
 from app.schemas.common import utc_now
-from app.schemas.document import ContentType, Document
+from app.schemas.document import ContentType, Document, DocumentStatus
 from app.schemas.task import Task, TaskStatus
 from app.tools.builtins import analyze_csv_content, build_default_registry
 from app.tools.registry import (
@@ -43,6 +43,8 @@ def make_task_and_doc(content: bytes, content_type: ContentType = ContentType.CS
         content_type=content_type,
         size_bytes=len(content),
         sha256=hashlib.sha256(content).hexdigest(),
+        status=DocumentStatus.READY,
+        error=None,
         created_at=now,
     )
     task = Task(
