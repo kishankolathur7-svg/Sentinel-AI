@@ -56,17 +56,32 @@ def test_auditors_and_admins_see_what_other_users_did(
     response = client.get("audit/events", headers=login(reader))
     assert response.status_code == 200
     events = {event["event_type"]: event for event in response.json()["items"]}
-    assert set(events) == {"document.uploaded", "task.created"}
+    assert set(events) == {"document.uploaded", "task.created", "safety.input_passed"}
     assert events["document.uploaded"]["document_id"] == document_id
     assert events["task.created"]["task_id"] == task["id"]
     assert events["task.created"]["actor_id"] == task["owner_id"]
 
 
 def test_the_request_text_is_not_in_the_audit_log(client, auditor, alice, create_task):
-    create_task(alice, request="my private question")
+    private_request = "my private question"
+
+    create_task(alice, request=private_request)
+
     response = client.get("audit/events", headers=auditor)
-    assert len(response.json()["items"]) == 1
-    assert "my private question" not in response.text
+
+    assert response.status_code == 200
+
+    events = response.json()["items"]
+
+    assert len(events) == 2
+
+    assert {event["event_type"] for event in events} == {
+        "task.created",
+        "safety.input_passed",
+    }
+
+    for event in events:
+        assert private_request not in str(event)
 
 
 def test_normal_users_are_refused(client, alice, assert_error):

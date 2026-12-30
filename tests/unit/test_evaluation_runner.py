@@ -3,16 +3,17 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
-from backend.app.evaluation.dataset import (
+
+from app.evaluation.dataset import (
     load_dataset,
     parse_case,
 )
-from backend.app.evaluation.runner import (
+from app.evaluation.runner import (
     EvaluationReport,
     EvaluationRunner,
     EvaluationStatus,
 )
-from backend.app.reliability.exceptions import (
+from app.reliability.exceptions import (
     ServiceUnavailableError,
 )
 

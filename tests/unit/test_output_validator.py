@@ -1,9 +1,10 @@
 import pytest
-from backend.app.safety.config import safety_config
-from backend.app.safety.output_validator import (
+
+from app.safety.config import safety_config
+from app.safety.output_validator import (
     validate_output,
 )
-from backend.app.safety.schemas import RiskLevel
+from app.safety.schemas import RiskLevel
 
 
 @pytest.mark.parametrize(

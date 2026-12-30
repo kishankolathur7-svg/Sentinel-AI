@@ -1,5 +1,5 @@
-from backend.app.safety.config import safety_config
-from backend.app.safety.input_validator import validate_input
+from app.safety.config import safety_config
+from app.safety.input_validator import validate_input
 
 
 def test_valid_input():
