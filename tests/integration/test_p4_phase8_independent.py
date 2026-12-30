@@ -151,7 +151,7 @@ def test_invalid_embedding_blocks_ingestion():
     provider.embed.return_value = embedding([0.0])
     audit = Mock()
 
-    with pytest.raises(RAGSafetyError):
+    with pytest.raises(InvalidResponseError):
         ingest_protected_document(
             b"Revenue increased.",
             ContentType.TXT,
@@ -161,7 +161,10 @@ def test_invalid_embedding_blocks_ingestion():
 
     audit.assert_any_call(
         "reliability.document_failed",
-        {"stage": "chunking_or_embedding"},
+        {
+            "stage": "chunking_or_embedding",
+            "error_code": InvalidResponseError().error_code,
+        },
     )
 
 
@@ -169,7 +172,7 @@ def test_batch_provider_validated():
     provider = Mock(spec=["embed", "embed_many"])
     provider.embed_many.return_value = [embedding([0.0])]
 
-    with pytest.raises(RAGSafetyError):
+    with pytest.raises(InvalidResponseError):
         ingest_protected_document(
             b"Revenue increased.",
             ContentType.TXT,

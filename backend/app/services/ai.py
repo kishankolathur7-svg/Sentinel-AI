@@ -11,6 +11,9 @@ from app.llm.embeddings import OpenAICompatibleEmbedder
 from app.llm.gateway import OpenAICompatibleLLMGateway
 from app.llm.ollama_embeddings import OllamaEmbedder
 from app.llm.ollama_gateway import OllamaLLMGateway
+from app.reliability.exceptions import SentinelError
+from app.reliability.reliable_embedder import ReliableEmbedder
+from app.reliability.reliable_llm import ReliableLLMGateway
 from app.services.errors import WorkError
 
 logger = logging.getLogger("sentinel")
@@ -29,8 +32,8 @@ def make_ai(settings: Settings) -> AI:
     embedder, llm = _choose(settings)
     stopping = Event()
     return AI(
-        embedder=_SafeEmbedder(embedder, stopping),
-        llm=_SafeLLM(llm, stopping),
+        embedder=_SafeEmbedder(ReliableEmbedder(embedder), stopping),
+        llm=_SafeLLM(ReliableLLMGateway(llm), stopping),
         is_mock=isinstance(llm, MockLLMGateway),
         stopping=stopping,
     )
@@ -62,6 +65,13 @@ class _Safe:
             raise interrupted()
         try:
             return getattr(self._provider, method)(text)
+        except SentinelError as exc:
+            logger.warning("AI provider failed: %s", exc.error_code)
+            raise WorkError(
+                "AI_UNAVAILABLE",
+                "The AI could not complete the request.",
+                retryable=exc.retryable,
+            ) from None
         except Exception as exc:
             logger.error("The AI failed: %s: %s", type(exc).__name__, exc)
             raise unavailable() from exc

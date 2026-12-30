@@ -2,8 +2,14 @@
 
 **Owner:** P5
 
-**What goes here:** Workflows built from agent steps. CSV analysis is first.
+**What goes here:** Intent-driven workflow selection and task execution workflows started by `SentinelAgentRunner`.
 
-**Expected interface:** none that the API calls directly.
+## Modules
 
-**Notes:** Started by `AgentRunner`.
+- `common.py`: `WorkflowContext` and `WorkflowResult`.
+- `selector.py`: `WorkflowSelector` integrating P3's `IntentClassifier` with safe rule-based fallbacks and explicit `unsupported` intent detection.
+- `document_qa.py`: Safe RAG Q&A integrating P2's `run_rag_workflow` / `Retriever` (strictly scoped by `owner_id` / `document_id`) and P4's `SafetyPipeline.check_output`.
+- `summarization.py`: Document summarization with LLM gateway support or honest extractive fallback (`is_mock=True`).
+- `csv_analysis.py`: Deterministic CSV statistics and optional LLM narrative summary.
+- `report_generation.py`: Structured JSON + Markdown report generation with output safety validation.
+- `unsupported.py`: Safe refusal response for unsupported intents and `run_general_task` fallback.

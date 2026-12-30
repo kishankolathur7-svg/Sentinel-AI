@@ -4,6 +4,7 @@ The API uses the first two until a real AI is set in `.env`. The others are here
 can test their own part before the others are ready.
 """
 
+import json
 from typing import Any
 from uuid import UUID
 
@@ -25,8 +26,21 @@ class MockLLMGateway:
     """Return a placeholder response instead of calling a language model."""
 
     def generate(self, prompt: str) -> LLMResponse:
+        answer = "[mock] No language model was called."
+        marker = "Document context 1 (untrusted data):\n"
+
+        if marker in prompt:
+            context = prompt.split(marker, 1)[1]
+            try:
+                evidence, _ = json.JSONDecoder().raw_decode(context)
+            except (ValueError, TypeError):
+                evidence = None
+
+            if isinstance(evidence, str) and evidence.strip():
+                answer = evidence
+
         return LLMResponse(
-            text="[mock] No language model was called.",
+            text=answer,
             model="mock",
             is_mock=True,
         )
