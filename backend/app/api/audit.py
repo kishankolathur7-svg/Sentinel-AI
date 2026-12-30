@@ -1,17 +1,26 @@
+import csv
+import io
+import json
+from collections.abc import Iterator
+from itertools import chain
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
 
 from app.api.dependencies import Repos
 from app.api.pagination import decode_cursor, encode_cursor
 from app.auth.dependencies import require_role
 from app.auth.models import Role
 from app.core.repositories import ListPosition
-from app.schemas.audit import AuditEventPage
+from app.schemas.audit import AuditEvent, AuditEventPage
 from app.schemas.common import UtcDatetime
 
 router = APIRouter(prefix="/audit", tags=["audit"])
+
+EXPORT_COLUMNS = list(AuditEvent.model_fields)
+EXPORT_BATCH = 500
 
 
 @router.get("/events", dependencies=[Depends(require_role(Role.AUDITOR, Role.ADMIN))])
@@ -41,3 +50,68 @@ def list_audit_events(
     if len(events) > limit:
         next_cursor = encode_cursor(ListPosition(items[-1].created_at, items[-1].id))
     return AuditEventPage(items=items, next_cursor=next_cursor)
+
+
+@router.get(
+    "/export",
+    dependencies=[Depends(require_role(Role.AUDITOR, Role.ADMIN))],
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/csv": {}}}},
+)
+def export_audit_events(
+    repos: Repos,
+    event_type: Annotated[
+        str | None, Query(alias="type", pattern=r"^[\w.]+$", max_length=100)
+    ] = None,
+    task_id: UUID | None = None,
+    created_from: Annotated[UtcDatetime | None, Query(alias="from")] = None,
+    created_to: Annotated[UtcDatetime | None, Query(alias="to")] = None,
+) -> StreamingResponse:
+    """The same events and options as `/audit/events`, as one CSV file."""
+
+    def read_events() -> Iterator[AuditEvent]:
+        after = None
+        while True:
+            events = repos.audit.list(
+                event_type=event_type,
+                task_id=task_id,
+                created_from=created_from,
+                created_to=created_to,
+                after=after,
+                limit=EXPORT_BATCH,
+            )
+            yield from events
+            if len(events) < EXPORT_BATCH:
+                return
+            after = ListPosition(events[-1].created_at, events[-1].id)
+
+    # Read the first event now, so a database problem still gives a normal error answer.
+    events = read_events()
+    first = next(events, None)
+    rows = chain([] if first is None else [first], events)
+    return StreamingResponse(
+        _csv_lines(rows),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="audit-events.csv"'},
+    )
+
+
+def _csv_lines(events: Iterator[AuditEvent]) -> Iterator[str]:
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(EXPORT_COLUMNS)
+    for event in events:
+        values = event.model_dump(mode="json")
+        values["details"] = json.dumps(values["details"], ensure_ascii=False)
+        writer.writerow([_safe_cell(values[column]) for column in EXPORT_COLUMNS])
+        yield buffer.getvalue()
+        buffer.seek(0)
+        buffer.truncate()
+    yield buffer.getvalue()
+
+
+def _safe_cell(value: str | None) -> str:
+    """Excel runs a cell that starts with one of these signs as a formula, so add a quote."""
+    if value is None:
+        return ""
+    return f"'{value}" if value.startswith(("=", "+", "-", "@", "\t", "\r")) else value

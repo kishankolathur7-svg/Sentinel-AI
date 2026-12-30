@@ -9,6 +9,7 @@ from app.auth.dependencies import User
 from app.core.errors import ApiError, not_found
 from app.core.repositories import IdempotencyConflictError, ListPosition
 from app.safety.safety_pipeline import safety_pipeline
+from app.schemas.audit import AuditEvent
 from app.schemas.common import utc_now
 from app.schemas.task import Task, TaskCreate, TaskPage, TaskStatus
 
@@ -148,3 +149,11 @@ def get_task(task_id: UUID, user: User, repos: Repos) -> Task:
         raise not_found("Task")
 
     return task
+
+
+@router.get("/{task_id}/audit")
+def get_task_audit(task_id: UUID, user: User, repos: Repos) -> list[AuditEvent]:
+    """Everything that happened to one of your tasks, oldest first."""
+    if repos.tasks.get(task_id, owner_id=user.id) is None:
+        raise not_found("Task")
+    return repos.audit.list_for_task(task_id)

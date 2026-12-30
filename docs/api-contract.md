@@ -32,7 +32,10 @@ the tasks and files behind them.
 | `POST /tasks` | 202 `Task` | Queue a task. Needs an `Idempotency-Key` header. |
 | `GET /tasks` | 200 `TaskPage` | Your tasks, newest first. Options: `status`, `cursor`, `limit` (1 to 100, default 20). |
 | `GET /tasks/{id}` | 200 `Task` | One task. |
+| `GET /tasks/{id}/audit` | 200 list of `AuditEvent` | What happened to one of your tasks, oldest first. |
+| `GET /metrics` | 200 `Metrics` | Numbers about your own tasks. |
 | `GET /audit/events` | 200 `AuditEventPage` | Everyone's audit events, newest first. Auditors and admins only. |
+| `GET /audit/export` | 200 CSV file | The same events and options as `/audit/events`, without paging. Auditors and admins only. |
 | `POST /dev/login` | 200 | **Development only.** Test login for `alice`, `bob`, `auditor` or `admin`. Does not exist when `DEV_AUTH_ENABLED` is false. |
 
 ### Create a task
@@ -95,6 +98,14 @@ file contents in `details`, because every auditor can read them.
 Different from the handbook, to be agreed with P3: there is no `status` option because `AuditEvent`
 has no status yet, and the handbook calls the upload event `document.ingested`.
 
+In the CSV export, a value that starts with `=`, `+`, `-` or `@` gets a `'` in front, so Excel does
+not run it as a formula.
+
+### Metrics
+
+`tasks_by_status` always lists every status. `average_duration_seconds` is the time from created to
+completed, and is null when no task has finished. `is_mock` is true when any counted task is a mock.
+
 ### Next page
 
 If `next_cursor` is not null, send it back as `?cursor=...` to get the next page. Treat it as an
@@ -130,10 +141,7 @@ Suggested paths only. Please check them against the handbook.
 |---|---|
 | `POST /tasks/{id}/cancel` | P5 |
 | `GET /tasks/{id}/events` (live updates, SSE) | P5 |
-| `GET /tasks/{id}/audit` (audit timeline) | P3 |
-| `GET /audit/export` (CSV export) | P3 |
 | `GET /approvals` | P4 |
 | `POST /approvals/{id}/decision` | P4 |
-| `GET /metrics` (Analytics page) | P3 |
 
-The `Approval`, `AuditEvent` and `Metrics` schemas already exist in `backend/app/schemas`.
+The `Approval` schema already exists in `backend/app/schemas`.
