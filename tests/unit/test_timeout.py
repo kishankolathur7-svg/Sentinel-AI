@@ -1,15 +1,16 @@
 import asyncio
 
 import pytest
-from backend.app.reliability.exceptions import (
+
+from app.reliability.exceptions import (
     OperationTimeoutError,
     RetryExhaustedError,
 )
-from backend.app.reliability.retry import (
+from app.reliability.retry import (
     RetryConfig,
     retry,
 )
-from backend.app.reliability.timeout import (
+from app.reliability.timeout import (
     TimeoutConfig,
     with_timeout,
 )

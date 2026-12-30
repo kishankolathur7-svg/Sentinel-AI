@@ -1,17 +1,14 @@
 from enum import StrEnum
 
+from app.auth.models import Role
+
 from .schemas import RiskLevel, SafetyResult
-
-
-class UserRole(StrEnum):
-    EMPLOYEE = "employee"
-    MANAGER = "manager"
-    ADMIN = "admin"
 
 
 class Permission(StrEnum):
     READ_DATA = "read_data"
     GENERATE_REPORT = "generate_report"
+    VIEW_AUDIT = "view_audit"
     UPDATE_RECORD = "update_record"
     APPROVE_REQUEST = "approve_request"
     DELETE_RECORD = "delete_record"
@@ -19,38 +16,32 @@ class Permission(StrEnum):
 
 
 ROLE_PERMISSIONS = {
-    UserRole.EMPLOYEE: frozenset(
+    Role.USER: frozenset(
         {
             Permission.READ_DATA,
             Permission.GENERATE_REPORT,
         }
     ),
-    UserRole.MANAGER: frozenset(
+    Role.AUDITOR: frozenset(
         {
             Permission.READ_DATA,
             Permission.GENERATE_REPORT,
-            Permission.UPDATE_RECORD,
-            Permission.APPROVE_REQUEST,
+            Permission.VIEW_AUDIT,
         }
     ),
-    UserRole.ADMIN: frozenset(
+    Role.ADMIN: frozenset(
         {
             Permission.READ_DATA,
             Permission.GENERATE_REPORT,
-            Permission.UPDATE_RECORD,
-            Permission.APPROVE_REQUEST,
-            Permission.DELETE_RECORD,
-            Permission.MANAGE_USERS,
+            Permission.VIEW_AUDIT,
         }
     ),
 }
 
 
 def check_permission(role: object, action: object) -> SafetyResult:
-
     try:
-        user_role = UserRole(role)
-
+        user_role = Role(role)
     except (ValueError, TypeError):
         return SafetyResult(
             allowed=False,
@@ -61,7 +52,6 @@ def check_permission(role: object, action: object) -> SafetyResult:
 
     try:
         permission = Permission(action)
-
     except (ValueError, TypeError):
         return SafetyResult(
             allowed=False,
@@ -70,7 +60,10 @@ def check_permission(role: object, action: object) -> SafetyResult:
             violations=["invalid_action"],
         )
 
-    allowed_permissions = ROLE_PERMISSIONS.get(user_role, frozenset())
+    allowed_permissions = ROLE_PERMISSIONS.get(
+        user_role,
+        frozenset(),
+    )
 
     if permission not in allowed_permissions:
         return SafetyResult(
@@ -80,17 +73,22 @@ def check_permission(role: object, action: object) -> SafetyResult:
             violations=["permission_denied"],
         )
 
-    return SafetyResult(allowed=True, risk_level=RiskLevel.LOW, reason="Permission check passed")
+    return SafetyResult(
+        allowed=True,
+        risk_level=RiskLevel.LOW,
+        reason="Permission check passed",
+    )
 
 
 def get_allowed_permissions(role: object) -> list[str]:
-
     try:
-        user_role = UserRole(role)
-
+        user_role = Role(role)
     except (ValueError, TypeError):
         return []
 
-    permissions = ROLE_PERMISSIONS.get(user_role, frozenset())
+    permissions = ROLE_PERMISSIONS.get(
+        user_role,
+        frozenset(),
+    )
 
     return sorted(permission.value for permission in permissions)

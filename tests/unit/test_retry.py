@@ -2,14 +2,15 @@ import asyncio
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from backend.app.reliability.exceptions import (
+
+from app.reliability.exceptions import (
     InvalidResponseError,
     OperationTimeoutError,
     RetryExhaustedError,
     ServiceUnavailableError,
     ToolExecutionError,
 )
-from backend.app.reliability.retry import (
+from app.reliability.retry import (
     RetryConfig,
     retry,
 )
@@ -21,7 +22,7 @@ def mock_sleep(monkeypatch):
     sleeper = Mock()
 
     monkeypatch.setattr(
-        "backend.app.reliability.retry.time.sleep",
+        "app.reliability.retry.time.sleep",
         sleeper,
     )
 
@@ -246,7 +247,7 @@ async def test_async_success(monkeypatch):
     sleeper = AsyncMock()
 
     monkeypatch.setattr(
-        "backend.app.reliability.retry.asyncio.sleep",
+        "app.reliability.retry.asyncio.sleep",
         sleeper,
     )
 
@@ -268,7 +269,7 @@ async def test_async_retry(monkeypatch):
     sleeper = AsyncMock()
 
     monkeypatch.setattr(
-        "backend.app.reliability.retry.asyncio.sleep",
+        "app.reliability.retry.asyncio.sleep",
         sleeper,
     )
 
@@ -295,7 +296,7 @@ async def test_async_exhaustion(monkeypatch):
     sleeper = AsyncMock()
 
     monkeypatch.setattr(
-        "backend.app.reliability.retry.asyncio.sleep",
+        "app.reliability.retry.asyncio.sleep",
         sleeper,
     )
 
@@ -318,7 +319,7 @@ async def test_async_cancellation(monkeypatch):
     sleeper = AsyncMock()
 
     monkeypatch.setattr(
-        "backend.app.reliability.retry.asyncio.sleep",
+        "app.reliability.retry.asyncio.sleep",
         sleeper,
     )
 
