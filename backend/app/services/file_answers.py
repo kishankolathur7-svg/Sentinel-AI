@@ -3,10 +3,10 @@
 from typing import Any
 
 from app.core.interfaces import EmbeddingResponse, RetrievedChunk
-from app.core.repositories import Repositories
+from app.core.repositories import ListPosition, Repositories
 from app.rag.contracts import StoredChunk
 from app.rag.workflow import run_rag_workflow
-from app.schemas.document import Document
+from app.schemas.document import Document, DocumentStatus
 from app.schemas.task import AnswerSource, Task, TaskAnswer
 from app.services.ai import AI
 from app.services.document_reader import DocumentReader, clean_text
@@ -55,6 +55,8 @@ class FileAnswers:
 
     def _find_chunks(self, task: Task, document: Document | None, model: str) -> list[StoredChunk]:
         document_id = document.id if document else None
+        if document is None:
+            self._wait_for_unread_documents(task)
         chunks = self._repos.chunks.list(task.owner_id, model, document_id=document_id)
         if document and not chunks:
             # Still being read, never read, or read for another AI model.
@@ -65,6 +67,17 @@ class FileAnswers:
                 "NO_FILES", "Add a file to your task. The AI answers only from your own files."
             )
         return chunks
+
+    def _wait_for_unread_documents(self, task: Task) -> None:
+        after: ListPosition | None = None
+        while True:
+            found = self._repos.documents.list(task.owner_id, after=after, limit=100)
+            for document in found:
+                if document.status == DocumentStatus.UNREAD:
+                    self._reader.read(document, task.trace_id).result()
+            if len(found) < 100:
+                break
+            after = ListPosition(found[-1].created_at, found[-1].id)
 
 
 class _AlreadyEmbedded:
