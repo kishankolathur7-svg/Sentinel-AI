@@ -63,3 +63,36 @@ function scrollDownTo(y: number) {
     window.dispatchEvent(new Event('scroll'))
   })
 }
+
+test('every LinkedIn bubble opens the page of that person in a new tab', () => {
+  const links = screen.getAllByRole('link', { name: /on LinkedIn/ })
+  expect(links.map((link) => [link.getAttribute('aria-label'), link.getAttribute('href')])).toEqual(
+    [
+      ['K RANGA VENKATA SAI', 'kumpati-ranga-venkata-sai-39a304380'],
+      ['K VENKY KISHAN', 'venkey-kolathur-19b40137b'],
+      ['K S CHAARUSEELAN', 'chaaru-seelan-65538a311'],
+      ['A JUNESH SRAVAN', 'arige-junesh-sravan-1444423a5'],
+      ['P SAI VARSHITH', 'sai-varshith-prathipati-2007oct2'],
+    ].map(([name, page]) => [
+      `${name} on LinkedIn (opens a new tab)`,
+      `https://www.linkedin.com/in/${page}/`,
+    ]),
+  )
+  for (const link of links) expect(link).toHaveAttribute('target', '_blank')
+})
+
+test('the GitHub bubbles open the right accounts', () => {
+  const links = screen.getAllByRole('link', { name: /on GitHub/ })
+  expect(links.map((link) => [link.getAttribute('aria-label'), link.getAttribute('href')])).toEqual(
+    [
+      ['K RANGA VENKATA SAI on GitHub (opens a new tab)', 'https://github.com/RangaVenkataSai'],
+      ['K VENKY KISHAN on GitHub (opens a new tab)', 'https://github.com/kishankolathur7-svg'],
+      ['K S CHAARUSEELAN on GitHub (opens a new tab)', 'https://github.com/chaaru-hub'],
+      ['A JUNESH SRAVAN on GitHub (opens a new tab)', 'https://github.com/juneshsravan'],
+      [
+        'P SAI VARSHITH on GitHub (opens a new tab)',
+        'https://github.com/saivarshithprathipati1-ship-it',
+      ],
+    ],
+  )
+})
