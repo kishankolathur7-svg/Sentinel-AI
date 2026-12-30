@@ -1,5 +1,6 @@
 import pytest
-from backend.app.evaluation.evaluator import (
+
+from app.evaluation.evaluator import (
     EvaluationConfig,
     EvaluationMode,
     EvaluationResult,
@@ -267,7 +268,7 @@ def test_safety_failure_skips_metrics(
         pytest.fail("Metrics should not run after safety failure")
 
     monkeypatch.setattr(
-        "backend.app.evaluation.evaluator.calculate_metrics",
+        "app.evaluation.evaluator.calculate_metrics",
         unexpected_metrics,
     )
 

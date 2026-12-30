@@ -2,22 +2,23 @@ import asyncio
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from backend.app.reliability.exceptions import (
+
+from app.reliability.exceptions import (
     InvalidResponseError,
     OperationTimeoutError,
     RetryExhaustedError,
     ServiceUnavailableError,
     ToolExecutionError,
 )
-from backend.app.reliability.fallback import (
+from app.reliability.fallback import (
     FallbackResult,
     with_fallback,
 )
-from backend.app.reliability.retry import (
+from app.reliability.retry import (
     RetryConfig,
     retry,
 )
-from backend.app.reliability.timeout import (
+from app.reliability.timeout import (
     TimeoutConfig,
     with_timeout,
 )

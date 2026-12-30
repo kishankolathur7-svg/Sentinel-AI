@@ -1,5 +1,6 @@
 import pytest
-from backend.app.evaluation.metrics import (
+
+from app.evaluation.metrics import (
     EvaluationMetrics,
     calculate_metrics,
     exact_match,

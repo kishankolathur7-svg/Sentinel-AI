@@ -1,6 +1,7 @@
 import pytest
-from backend.app.safety.schemas import RiskLevel
-from backend.app.safety.sensitive_data import (
+
+from app.safety.schemas import RiskLevel
+from app.safety.sensitive_data import (
     detect_sensitive_data,
     redact_sensitive_data,
 )
@@ -85,7 +86,7 @@ def test_invalid_input_type():
 
 
 def test_detection_disabled(monkeypatch):
-    from backend.app.safety.config import safety_config
+    from app.safety.config import safety_config
 
     monkeypatch.setattr(safety_config, "enable_sensitive_data_detection", False)
 
