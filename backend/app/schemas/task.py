@@ -39,6 +39,22 @@ class TaskCreate(Contract):
     document_id: UUID | None = None
 
 
+class AnswerSource(Contract):
+    """A file that the answer came from. A higher score means it fits the question better."""
+
+    document_id: UUID
+    filename: str
+    score: float
+
+
+class TaskAnswer(Contract):
+    """What `Task.result` holds when the AI answered from the person's files."""
+
+    answer: str
+    model: str
+    sources: list[AnswerSource]
+
+
 class Task(Contract):
     id: UUID
     owner_id: UUID
@@ -46,7 +62,7 @@ class Task(Contract):
     request: RequestText
     status: TaskStatus
     intent: str | None
-    # The exact shape of a result is not agreed yet (P5 and P4 to confirm).
+    # Today always a TaskAnswer. P5's agent may add other shapes.
     result: dict[str, Any] | None
     error: ErrorDetail | None
     # True when no real AI has worked on, or will work on, this task.

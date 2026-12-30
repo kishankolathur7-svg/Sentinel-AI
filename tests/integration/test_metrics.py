@@ -9,7 +9,7 @@ from app.schemas.task import Task, TaskStatus
 
 @pytest.fixture
 def add_task(app):
-    """Save a task directly, because no worker can finish one yet."""
+    """Save a task directly, so that a test can choose its status and times."""
 
     def _add(owner_id, status, seconds=None, is_mock=False):
         now = utc_now()
@@ -42,8 +42,9 @@ def test_without_tasks_everything_is_zero(client, alice):
     assert metrics["is_mock"] is False
 
 
-def test_counts_and_average_of_finished_tasks(client, alice, create_task, add_task):
-    owner_id = UUID(create_task(alice).json()["owner_id"])
+def test_counts_and_average_of_finished_tasks(client, alice, upload, add_task):
+    owner_id = UUID(upload(alice).json()["owner_id"])
+    add_task(owner_id, TaskStatus.QUEUED, is_mock=True)
     add_task(owner_id, TaskStatus.SUCCEEDED, seconds=10)
     add_task(owner_id, TaskStatus.FAILED, seconds=20)
 

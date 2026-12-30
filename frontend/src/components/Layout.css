@@ -1,0 +1,316 @@
+/*
+ * The menu is a line with one stop for each page. The page you are on opens out of the menu, like
+ * a train at its platform. A red stop means that the person has to act.
+ */
+.side {
+  background: var(--color-ink);
+  color: white;
+  font-size: 1.125rem;
+  line-height: 1.25;
+  color-scheme: dark; /* for the scroll bar on low screens */
+}
+
+.side a {
+  color: white;
+  text-decoration: none;
+}
+
+.side a:hover {
+  opacity: 1;
+}
+
+.side svg {
+  flex: none;
+}
+
+.side small {
+  display: block;
+  color: var(--color-soft);
+  font-size: 0.9375rem;
+}
+
+.side-logo {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  min-height: 2.75rem;
+  white-space: nowrap;
+}
+
+.side .side-new {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5625rem;
+  min-height: 3.125rem;
+  border: 2px solid white;
+  border-radius: 999px;
+  background: white;
+  color: var(--color-ink);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.side .side-new:hover {
+  background: var(--color-ground);
+}
+
+.side .side-new[aria-current] {
+  background: var(--color-ink);
+  color: white;
+}
+
+.side-group p {
+  margin-bottom: 0.5rem;
+  margin-left: 0.25rem;
+  color: var(--color-soft);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.side li {
+  position: relative;
+}
+
+.side li a {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.side li a:hover .side-label,
+.side-profile:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+/* The line to the next stop. It runs behind the circles. */
+.side li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  background: white;
+}
+
+.side-stop,
+.side-face {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 4px solid white;
+  border-radius: 50%;
+}
+
+.side-stop {
+  background: var(--color-ink);
+}
+
+.side-stop.act {
+  background: var(--color-signal);
+}
+
+.side-face {
+  background: white;
+  color: var(--color-ink);
+  font-weight: 700;
+}
+
+.side li a[aria-current] {
+  z-index: 1;
+  background: var(--color-ground);
+  color: var(--color-ink);
+  font-weight: 700;
+}
+
+.side li a[aria-current] small {
+  color: var(--color-muted);
+  font-weight: 400;
+}
+
+.side li a[aria-current] .side-stop {
+  border-color: var(--color-ink);
+  color: white;
+}
+
+.side li a[aria-current] .side-stop.act {
+  border-color: var(--color-signal);
+}
+
+.side-profile {
+  display: flex;
+  align-items: center;
+}
+
+.side-name strong {
+  display: block;
+}
+
+@media (width >= 54rem) {
+  .side {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    padding: 1.25rem 0 1.375rem 1.25rem;
+    overflow: hidden auto;
+  }
+
+  .side-new {
+    margin: 1.375rem 1.25rem 0 0;
+  }
+
+  .side-group {
+    margin-top: 1.875rem;
+  }
+
+  .side li a,
+  .side-profile {
+    gap: 0.875rem;
+    min-height: 4rem;
+    padding: 0 0.75rem 0 0.5rem;
+    border-radius: 2rem 0 0 2rem;
+  }
+
+  .side li:not(:last-child)::before {
+    top: 2rem;
+    left: 1.625rem;
+    width: 0.5rem;
+    height: 4rem;
+  }
+
+  .side-profile {
+    flex: none;
+    margin-top: auto;
+  }
+
+  .side-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .side .side-profile[aria-current] {
+    background: var(--color-ground);
+    color: var(--color-ink);
+  }
+
+  .side-profile[aria-current] .side-face {
+    border-color: var(--color-ink);
+    background: var(--color-ink);
+    color: white;
+  }
+
+  .side-profile[aria-current] small {
+    color: var(--color-muted);
+  }
+}
+
+/* Phones: name and "New task" on top, the stops at the bottom, near the thumb. */
+@media (width < 54rem) {
+  /* Something that gets the focus must not hide behind the stops. */
+  html:has(.side) {
+    scroll-padding-bottom: 6.5rem;
+  }
+
+  .side {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    padding: 0.5625rem 1rem;
+  }
+
+  .side-logo {
+    margin-right: auto;
+  }
+
+  .side-logo svg {
+    width: 2.25rem;
+    height: 1.5rem;
+  }
+
+  .side-logo span {
+    gap: 0.5rem;
+    font-size: 1.125rem;
+  }
+
+  .side .side-new {
+    gap: 0.3125rem;
+    min-height: 2.75rem;
+    padding: 0 1rem 0 0.75rem;
+    font-size: 1rem;
+  }
+
+  .side-name,
+  .side-group p {
+    display: none;
+  }
+
+  .side-profile[aria-current] .side-face {
+    background: var(--color-ink);
+    color: white;
+  }
+
+  .side nav {
+    position: fixed;
+    z-index: 5;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    padding: 0 0.5rem 0.5rem;
+    background: var(--color-ink);
+  }
+
+  .side-group {
+    display: contents;
+  }
+
+  .side ul {
+    display: flex;
+    flex: 1;
+  }
+
+  .side li {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .side li a {
+    flex-direction: column;
+    gap: 0.25rem;
+    min-height: 4.875rem;
+    padding-top: 0.4375rem;
+    border-radius: 0 0 1.5rem 1.5rem;
+    font-size: 0.9375rem;
+    text-align: center;
+  }
+
+  /* The line also joins the two groups. */
+  .side li:not(:last-child)::before,
+  .side-group:not(:last-child) li:last-child::before {
+    content: '';
+    position: absolute;
+    top: 1.5625rem;
+    right: -50%;
+    left: 50%;
+    height: 0.5rem;
+    background: white;
+  }
+
+  /* There is no room for the notes, but screen readers still say them. */
+  .side li small {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (width < 22rem) {
+  .side-logo span {
+    font-size: 0;
+  }
+}

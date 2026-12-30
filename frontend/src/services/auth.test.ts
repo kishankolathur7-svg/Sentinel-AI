@@ -23,6 +23,8 @@ import { session } from './session'
 // These tests use the real Supabase library. Only the network is made up.
 const service = { url: 'https://auth.test', public_key: 'sb_publishable_test' }
 const HOUR = 3600
+// One start time for all tests. Two logins made a second apart would have different tokens.
+const STARTED = Math.floor(Date.now() / 1000)
 
 let answers: Record<string, () => Response>
 let requests: { path: string; headers: Headers; body: string }[]
@@ -36,7 +38,7 @@ function part(value: unknown) {
 }
 
 function login(name: string, expiresIn = HOUR, metadata: object = {}) {
-  const expires_at = Math.floor(Date.now() / 1000) + expiresIn
+  const expires_at = STARTED + expiresIn
   const user = {
     id: 'u1',
     email: 'priya@example.com',

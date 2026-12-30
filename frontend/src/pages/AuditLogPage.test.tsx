@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -68,8 +68,96 @@ test('filters by action', async () => {
     .mockResolvedValue({ items: [], next_cursor: null })
   openAs('auditor')
   await userEvent.selectOptions(await screen.findByLabelText('Action'), 'Document uploaded')
-  expect(await screen.findByText('No events with this action')).toBeVisible()
+  expect(await screen.findByText('No events match')).toBeVisible()
   expect(list).toHaveBeenLastCalledWith({ type: 'document.uploaded' })
+})
+
+test('offers every action the API records', async () => {
+  vi.spyOn(api, 'listAuditEvents').mockResolvedValue({ items: [], next_cursor: null })
+  openAs('auditor')
+  const options = within(await screen.findByLabelText('Action')).getAllByRole('option')
+  expect(options.map((option) => (option as HTMLOptionElement).value)).toEqual([
+    '',
+    'document.uploaded',
+    'document.processed',
+    'document.failed',
+    'document.deleted',
+    'task.created',
+    'task.started',
+    'task.succeeded',
+    'task.failed',
+    'safety.input_passed',
+    'safety.input_blocked',
+    'safety.output_blocked',
+    'role.changed',
+  ])
+})
+
+test('searches for an id only when asked, and keeps the filters on the next page', async () => {
+  const list = vi
+    .spyOn(api, 'listAuditEvents')
+    .mockResolvedValue({ items: [makeEvent('1')], next_cursor: 'next' })
+  openAs('auditor')
+  await userEvent.type(await screen.findByLabelText('Find an id'), '  abc-1 ')
+  expect(list).toHaveBeenCalledTimes(1)
+  await userEvent.keyboard('{Enter}')
+  await userEvent.click(await screen.findByRole('button', { name: 'Show more events' }))
+  expect(list).toHaveBeenLastCalledWith({ search: 'abc-1', cursor: 'next' })
+})
+
+test('explains an id that cannot be right, without asking the API', async () => {
+  const list = vi
+    .spyOn(api, 'listAuditEvents')
+    .mockResolvedValue({ items: [], next_cursor: null })
+  openAs('auditor')
+  const field = await screen.findByLabelText('Find an id')
+  await userEvent.type(field, 'who was it?{Enter}')
+  expect(field).toHaveAccessibleDescription(/Paste one complete id/)
+  expect(field).toBeInvalid()
+  expect(field).toHaveFocus()
+  expect(list).toHaveBeenCalledTimes(1)
+})
+
+test('the last day is included, in the time zone of the reader', async () => {
+  const list = vi
+    .spyOn(api, 'listAuditEvents')
+    .mockResolvedValue({ items: [], next_cursor: null })
+  openAs('auditor')
+  fireEvent.change(await screen.findByLabelText('From'), { target: { value: '2026-01-31' } })
+  fireEvent.change(screen.getByLabelText('Up to and including'), {
+    target: { value: '2026-01-31' },
+  })
+  await screen.findByText('No events match')
+  expect(list).toHaveBeenLastCalledWith({
+    from: new Date(2026, 0, 31).toISOString(),
+    to: new Date(2026, 1, 1).toISOString(),
+  })
+})
+
+test('a year that is still being typed is ignored', async () => {
+  const list = vi
+    .spyOn(api, 'listAuditEvents')
+    .mockResolvedValue({ items: [], next_cursor: null })
+  openAs('auditor')
+  fireEvent.change(await screen.findByLabelText('From'), { target: { value: '0002-01-31' } })
+  expect(await screen.findByText('No events yet')).toBeVisible()
+  expect(list).toHaveBeenCalledTimes(1)
+})
+
+test('clears all filters at once', async () => {
+  const list = vi
+    .spyOn(api, 'listAuditEvents')
+    .mockResolvedValue({ items: [makeEvent('1')], next_cursor: null })
+  openAs('auditor')
+  await screen.findByRole('table')
+  expect(screen.queryByRole('button', { name: 'Clear all filters' })).toBeNull()
+  await userEvent.selectOptions(screen.getByLabelText('Action'), 'Task failed')
+  await userEvent.type(screen.getByLabelText('Find an id'), 'abc{Enter}')
+  await userEvent.click(await screen.findByRole('button', { name: 'Clear all filters' }))
+  await screen.findByRole('table')
+  expect(list).toHaveBeenLastCalledWith({})
+  expect(screen.getByLabelText('Action')).toHaveValue('')
+  expect(screen.getByLabelText('Find an id')).toHaveValue('')
 })
 
 test('adds the next page below the first', async () => {

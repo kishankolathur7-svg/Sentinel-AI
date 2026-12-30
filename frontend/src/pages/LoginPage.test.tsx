@@ -10,8 +10,8 @@ import type { Health, Role } from '../types/api'
 
 const FIRST_PAGES: [Role, string][] = [
   ['user', 'Your tasks'],
-  ['auditor', 'Audit log'],
-  ['admin', 'Audit log'],
+  ['auditor', 'Auditor dashboard'],
+  ['admin', 'Admin dashboard'],
 ]
 
 function open(path: string) {

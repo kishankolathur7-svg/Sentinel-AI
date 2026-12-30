@@ -4,6 +4,7 @@ from typing import Any
 from app.core.interfaces import EvaluationResult
 from app.safety.config import safety_config
 from app.safety.safety_pipeline import safety_pipeline
+from app.safety.structured_output import validate_structured_output
 from app.schemas.task import Task
 
 
@@ -76,7 +77,4 @@ class SentinelOutputEvaluator:
                 reasons=output_result.violations,
             )
 
-        return EvaluationResult(
-            passed=True,
-            reasons=[],
-        )
+        return validate_structured_output(output)
