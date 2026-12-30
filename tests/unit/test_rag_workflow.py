@@ -75,6 +75,7 @@ def test_workflow_returns_answer_and_sources():
     assert len(result.sources) == 1
     assert result.sources[0].document_id == document_id
     assert result.sources[0].score > 0
+    assert result.sources[0].chunk_text == "Python is a programming language."
     assert "Python is a programming language." in llm.received_prompt
     assert "What is Python?" in llm.received_prompt
 

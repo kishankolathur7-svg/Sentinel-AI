@@ -3,6 +3,13 @@
 import math
 
 
+def _validate_finite_values(vector: list[float]) -> None:
+    """Reject NaN and infinite values in a vector."""
+
+    if not all(math.isfinite(value) for value in vector):
+        raise ValueError("Vectors must contain only finite values")
+
+
 def calculate_dot_product(
     vector_a: list[float],
     vector_b: list[float],
@@ -11,6 +18,9 @@ def calculate_dot_product(
 
     if len(vector_a) != len(vector_b):
         raise ValueError("Vectors must have the same dimensions")
+
+    _validate_finite_values(vector_a)
+    _validate_finite_values(vector_b)
 
     return sum(a * b for a, b in zip(vector_a, vector_b, strict=True))
 
@@ -26,6 +36,9 @@ def calculate_cosine_similarity(
 
     if not vector_a:
         raise ValueError("Vectors cannot be empty")
+
+    _validate_finite_values(vector_a)
+    _validate_finite_values(vector_b)
 
     magnitude_a = math.sqrt(sum(value**2 for value in vector_a))
     magnitude_b = math.sqrt(sum(value**2 for value in vector_b))
