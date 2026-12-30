@@ -1,8 +1,17 @@
-"""Trains the intent model and shows how good it is."""
+"""Trains the intent model, shows how good it is and saves it.
 
+Run it in the `backend` folder:
+
+python -m app.ml.train ../datasets/raw/intent_requests.csv
+"""
+
+import argparse
+import hashlib
 import sys
 from pathlib import Path
 
+import joblib
+import sklearn
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import classification_report
@@ -11,6 +20,8 @@ from sklearn.pipeline import Pipeline, make_pipeline, make_union
 
 from app.ml.dataset import Example, check_rows, load_rows
 
+# Git ignores this file, so everyone trains their own copy.
+MODEL_PATH = Path(__file__).parent / "models" / "intent.joblib"
 # A fixed seed gives the same "random" split every time.
 SEED = 42
 
@@ -34,31 +45,50 @@ def build_model() -> Pipeline:
     return make_pipeline(features, LogisticRegression(max_iter=1000))
 
 
-def main() -> int:
-    if len(sys.argv) != 2:
-        print("Usage: python -m app.ml.train <file.csv>")
-        return 2
+def save_model(model: Pipeline, version: str, path: Path = MODEL_PATH) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump({"model": model, "version": version, "sklearn": sklearn.__version__}, path)
 
-    examples, problems = check_rows(load_rows(Path(sys.argv[1])))
+
+def print_scores(texts: list[str], intents: list[str], predictions: list[str]) -> None:
+    print(classification_report(intents, predictions, zero_division=0))
+    print("Wrong answers:")
+    for text, intent, prediction in zip(texts, intents, predictions, strict=True):
+        if intent != prediction:
+            print(f"  {text}\n    correct: {intent}, model said: {prediction}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("dataset", type=Path)
+    parser.add_argument(
+        "--final", action="store_true", help="also score the locked test rows (do this once)"
+    )
+    options = parser.parse_args()
+
+    examples, problems = check_rows(load_rows(options.dataset))
     if problems:
         print(f"Fix {len(problems)} problems in the dataset first (run app.ml.dataset)")
         return 1
 
     training, test = split_examples(examples)
-    print(f"Training: {len(training)} rows. Test: {len(test)} rows, locked away for later.\n")
-
-    texts = [example.text for example in training]
-    intents = [example.intent for example in training]
+    print(f"Training: {len(training)} rows. Test: {len(test)} rows, locked away.\n")
+    texts, intents = map(list, zip(*training, strict=True))
 
     # Train 5 times. Each time, a different fifth is hidden and then predicted.
     folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
-    predictions = cross_val_predict(build_model(), texts, intents, cv=folds)
-    print(classification_report(intents, predictions))
+    print_scores(texts, intents, cross_val_predict(build_model(), texts, intents, cv=folds))
 
-    print("Wrong answers:")
-    for text, intent, prediction in zip(texts, intents, predictions, strict=True):
-        if intent != prediction:
-            print(f"  {text}\n    correct: {intent}, model said: {prediction}")
+    model = build_model().fit(texts, intents)
+    if options.final:
+        print("\n=== FINAL TEST ===")
+        test_texts, test_intents = map(list, zip(*test, strict=True))
+        print_scores(test_texts, test_intents, model.predict(test_texts))
+
+    # The version changes whenever the training data changes.
+    version = hashlib.sha256(repr(training).encode()).hexdigest()[:12]
+    save_model(model, version)
+    print(f"\nSaved model {version} to {MODEL_PATH}")
     return 0
 
 
