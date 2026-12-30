@@ -6,6 +6,8 @@ from app.llm.embeddings import OpenAICompatibleEmbedder
 from app.llm.gateway import OpenAICompatibleLLMGateway
 from app.llm.ollama_embeddings import OllamaEmbedder
 from app.llm.ollama_gateway import OllamaLLMGateway
+from app.reliability.reliable_embedder import ReliableEmbedder
+from app.reliability.reliable_llm import ReliableLLMGateway
 from app.services.ai import make_ai
 
 MODELS = {"llm_model": "a", "embedding_model": "b"}
@@ -18,7 +20,8 @@ def choose(**values):
 def test_without_a_model_the_ai_is_pretended():
     ai = choose()
     assert ai.is_mock
-    assert isinstance(ai.llm._provider, MockLLMGateway)
+    assert isinstance(ai.llm._provider, ReliableLLMGateway)
+    assert isinstance(ai.llm._provider.primary, MockLLMGateway)
 
 
 @pytest.mark.parametrize(
@@ -35,8 +38,10 @@ def test_without_a_model_the_ai_is_pretended():
 def test_the_settings_choose_the_provider(values, llm, embedder):
     ai = choose(**MODELS, **values)
     assert not ai.is_mock
-    assert isinstance(ai.llm._provider, llm)
-    assert isinstance(ai.embedder._provider, embedder)
+    assert isinstance(ai.llm._provider, ReliableLLMGateway)
+    assert isinstance(ai.embedder._provider, ReliableEmbedder)
+    assert isinstance(ai.llm._provider.primary, llm)
+    assert isinstance(ai.embedder._provider.primary, embedder)
 
 
 @pytest.mark.parametrize(

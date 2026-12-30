@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from app.main import stop_background_work
+from app.reliability.exceptions import ServiceUnavailableError
 
 TEN_MB = 10 * 1024 * 1024
 
@@ -145,7 +146,13 @@ def test_an_unknown_problem_with_a_file_hides_the_details(app, alice, upload, wa
 
 def test_a_file_can_be_read_again(app, client, alice, upload, was_read):
     embedder = app.state.ai.embedder
-    working, embedder._provider = embedder._provider, None  # every call fails now
+
+    class UnavailableEmbedder:
+        def embed(self, text):
+            raise ServiceUnavailableError()
+
+    working = embedder._provider
+    embedder._provider = UnavailableEmbedder()
     document_id = upload(alice).json()["id"]
     failed = was_read(alice, document_id)
     assert (failed["error"]["code"], failed["error"]["retryable"]) == ("AI_UNAVAILABLE", True)

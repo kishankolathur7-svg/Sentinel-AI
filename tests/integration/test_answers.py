@@ -1,6 +1,7 @@
 """From an uploaded file to an answer. The AI is pretended, everything else is real."""
 
 import io
+import json
 from datetime import timedelta
 from threading import Event
 from uuid import UUID, uuid4
@@ -11,12 +12,13 @@ from reportlab.pdfgen.canvas import Canvas
 
 from app.core.interfaces import EmbeddingResponse, LLMResponse
 from app.main import stop_background_work
+from app.reliability.exceptions import ServiceUnavailableError
 from app.schemas.common import utc_now
 from app.schemas.task import Task, TaskStatus
 
 
 class FakeProvider:
-    """Finds texts that share a word with the question, and answers with the prompt it got."""
+    """Test provider that retrieves and returns document evidence."""
 
     WORDS = ("sales", "holiday", "secret")
 
@@ -27,15 +29,22 @@ class FakeProvider:
 
     def embed(self, text):
         if self.broken:
-            raise RuntimeError("HTTP 500 from the provider")
+            raise ServiceUnavailableError()
         self.embedded.append(text)
         vector = [float(word in text.lower()) for word in self.WORDS]
         return EmbeddingResponse(vector=[*vector, 0.01], model=self.model, is_mock=False)
 
     def generate(self, prompt):
         if self.broken:
-            raise RuntimeError("HTTP 500 from the provider")
-        return LLMResponse(text=prompt, model="fake-llm", is_mock=False)
+            raise ServiceUnavailableError()
+        marker = "Document context 1 (untrusted data):\n"
+        context = prompt.split(marker, 1)[1]
+        evidence, _ = json.JSONDecoder().raw_decode(context)
+        return LLMResponse(
+            text=evidence,
+            model="fake-llm",
+            is_mock=False,
+        )
 
 
 @pytest.fixture
@@ -99,6 +108,7 @@ def test_a_task_is_answered_from_its_file(
         ("safety.input_passed", False),
         ("task.created", False),
         ("task.started", True),
+        ("safety.rag_passed", False),
         ("task.succeeded", True),
     ]
 
@@ -106,7 +116,9 @@ def test_a_task_is_answered_from_its_file(
 def test_the_pretend_ai_says_that_it_is_one(alice, upload, create_task, finished):
     task = finished(alice, create_task(alice, document_id=upload(alice).json()["id"]))
     assert task["is_mock"] is True
-    assert task["result"]["answer"].startswith("[mock]")
+    assert task["status"] == "SUCCEEDED", task["error"]
+    assert task["result"]["model"] == "mock"
+    assert task["result"]["answer"].strip()
 
 
 def test_nobody_gets_an_answer_from_the_files_of_someone_else(
@@ -175,10 +187,16 @@ def test_an_answer_with_private_data_is_not_shown(
     app, client, ai, login, alice, upload, create_task, finished
 ):
     document = upload(alice, "sales.txt", b"Ask priya@example.com about sales").json()
+    ai.generate = lambda prompt: LLMResponse(
+        text="Ask priya@example.com about sales",
+        model="fake-llm",
+        is_mock=False,
+    )
     task = finished(alice, create_task(alice, document_id=document["id"], request="Sales?"))
     assert (task["status"], task["result"]) == ("FAILED", None)
-    assert (task["error"]["code"], task["error"]["retryable"]) == ("OUTPUT_BLOCKED", False)
-    assert "output_sensitive" not in str(task)  # which rule matched is only for auditors
+    assert (task["error"]["code"], task["error"]["retryable"]) == ("RAG_SAFETY_BLOCKED", False)
+    assert "email" not in str(task)
+    assert "output_sensitive" not in str(task)
     assert "priya" not in str(task)
 
     stop_background_work(app)  # so that the last event is saved
@@ -188,12 +206,12 @@ def test_an_answer_with_private_data_is_not_shown(
         "task.created",
         "safety.input_passed",
         "task.started",
-        "safety.output_blocked",
+        "safety.rag_blocked",
         "task.failed",
     }
-    blocked = events["safety.output_blocked"]
-    assert blocked["details"] == {"violations": ["output_sensitive_email"]}
-    assert blocked["actor_id"] is None
+    blocked = events["safety.rag_blocked"]
+    assert blocked["details"] == {"stage": "output"}
+    assert blocked["actor_id"] is not None
     assert "priya" not in answer.text
 
 
@@ -209,7 +227,7 @@ def test_ids_scores_and_file_names_are_not_taken_for_private_data(
 
 
 def test_nothing_is_shown_when_the_safety_check_itself_fails(
-    app, alice, upload, create_task, finished
+    app, ai, alice, upload, create_task, finished
 ):
     app.state.task_runner._evaluator.evaluate = lambda task, output: 1 / 0
     task = finished(alice, create_task(alice, document_id=upload(alice).json()["id"]))

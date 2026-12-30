@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -5,6 +6,7 @@ import pytest
 from sqlalchemy import insert
 
 from app.core.audit import new_audit_event
+from app.core.interfaces import LLMResponse
 from app.database.tables import users
 from app.main import stop_background_work
 from app.schemas.audit import AuditEvent
@@ -54,8 +56,21 @@ def list_ids(client, auditor):
 def test_auditors_and_admins_see_what_other_users_did(
     app, client, login, alice, upload, create_task, finished, reader
 ):
+    class GroundedTestProvider:
+        def generate(self, prompt):
+            marker = "Document context 1 (untrusted data):\n"
+            context = prompt.split(marker, 1)[1]
+            evidence, _ = json.JSONDecoder().raw_decode(context)
+            return LLMResponse(
+                text=evidence,
+                model="audit-test",
+                is_mock=False,
+            )
+
+    app.state.ai.llm._provider = GroundedTestProvider()
     document_id = upload(alice).json()["id"]
     task = finished(alice, create_task(alice, document_id=document_id))
+    assert task["status"] == "SUCCEEDED", task["error"]
     stop_background_work(app)  # so that the last event is saved
 
     response = client.get("audit/events", headers=login(reader))
@@ -64,9 +79,12 @@ def test_auditors_and_admins_see_what_other_users_did(
     assert set(events) == {
         "document.uploaded",
         "document.processed",
+        "safety.document_privacy_passed",
+        "safety.document_ingestion_passed",
         "task.created",
         "safety.input_passed",
         "task.started",
+        "safety.rag_passed",
         "task.succeeded",
     }
     assert events["document.uploaded"]["document_id"] == document_id
