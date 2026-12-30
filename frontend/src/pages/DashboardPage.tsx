@@ -1,13 +1,12 @@
-import { Navigate } from 'react-router'
 import { useSession } from '../hooks/useSession'
 import { AdminDashboard } from './AdminDashboard'
 import { AuditorDashboard } from './AuditorDashboard'
-import './DashboardPage.css'
+import { UserDashboard } from './UserDashboard'
 
-/** Admins and auditors have different work, so they get different dashboards. */
+/** Each role has different work, so each one gets a different dashboard. */
 export function DashboardPage() {
   const role = useSession()?.role
   if (role === 'admin') return <AdminDashboard />
   if (role === 'auditor') return <AuditorDashboard />
-  return <Navigate to="/tasks" replace />
+  return <UserDashboard />
 }

@@ -31,7 +31,7 @@ person. Only admins see the list of accounts and change roles.
 |---|---|---|
 | `GET /health` | 200 | Is the API running? No login needed. |
 | `POST /documents` | 201 `Document` | Upload form field `file`. CSV, PDF or TXT, up to 10 MB (10,485,760 bytes). The AI reads it afterwards. |
-| `GET /documents` | 200 `DocumentPage` | Your files, newest first. Options: `cursor`, `limit` (1 to 100, default 20). |
+| `GET /documents` | 200 `DocumentPage` | Your files, newest first. Options: `status`, `cursor`, `limit` (1 to 100, default 20). |
 | `GET /documents/{id}` | 200 `Document` | File details, not the file itself. |
 | `GET /documents/{id}/file` | 200 | The file itself, as a download. |
 | `POST /documents/{id}/read` | 202 `Document` | Let the AI try again to read a file. Does nothing if it is `READY`. |
@@ -63,7 +63,7 @@ person. Only admins see the list of accounts and change roles.
   "size_bytes": 20480,
   "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
   "status": "FAILED",
-  "error": {"code": "NO_TEXT_IN_FILE", "message": "No text was found in this file. A scan or photo cannot be read.", "trace_id": "4c1f...", "retryable": false},
+  "error": {"code": "NO_TEXT_IN_FILE", "message": "No readable text was found in this file. A scan or photo cannot be read. A scan or photo cannot be read.", "trace_id": "4c1f...", "retryable": false},
   "created_at": "2026-01-31T09:30:00Z"
 }
 ```
@@ -138,6 +138,8 @@ A `FAILED` task has an `error` in the shared error format, with one of these cod
 | `NO_FILES` | This person has no files that the AI could read |
 | `NO_TEXT_IN_FILE` | For example a scanned PDF |
 | `FILE_UNREADABLE` | Damaged, locked with a password, or a TXT file that is not UTF-8 |
+| `FILE_BLOCKED` | P4's safety check found a password, or a card, Aadhaar or PAN number |
+| `FILE_TOO_LONG` | More than a million characters of text |
 | `FILE_MISSING` | The file is not on this server |
 | `FILE_DELETED` | The person deleted the file before the AI was done with it |
 | `NOTHING_FOUND` | No part of the files fits the question |
@@ -160,12 +162,19 @@ A `FAILED` task has an `error` in the shared error format, with one of these cod
 
 The API records `document.uploaded`, `document.processed`, `document.failed`, `document.deleted`,
 `task.created`, `task.started`, `task.succeeded`, `task.failed`, `safety.input_passed`, `safety.input_blocked`,
-`safety.output_blocked` and `role.changed` today. `actor_id` is null when the server did it by itself. Never put
+`safety.output_blocked`, `safety.document_privacy_passed`, `safety.document_blocked` and
+`role.changed` today. `actor_id` is null when the server did it by itself. Never put
 secrets, request text, answers or file contents in `details`, because every auditor can read them.
 
 Changes to a task, and reading or deleting a file, are saved in one database transaction with their
-events, so neither exists without the other. A
-blocked request makes no task, only the event `safety.input_blocked`. The events of a blocked request
+events, so neither exists without the other.
+
+P4's code checks the text of a file before the AI gets it. `safety.document_privacy_passed` has the
+`action` `allow` or `redact`: emails and phone numbers are replaced by a text such as
+`[REDACTED_EMAIL]`. The uploaded file itself is not changed. `safety.document_blocked` lists the rules
+that matched in `details.violations`.
+
+A blocked request makes no task, only the event `safety.input_blocked`. The events of a blocked request
 or answer list the rules that matched in `details.violations`. The person sees what kinds of text are
 not allowed, but not which rule matched.
 
@@ -210,7 +219,7 @@ completed, and is null when no task has finished. `is_mock` is true when any cou
 ### Dashboards
 
 `from` is a time with a time zone. The website sends the start of the day 6 days ago in the reader's
-own time zone, so both dashboards show the same 7 days.
+own time zone, so all dashboards show the same 7 days. The last one is today.
 
 A stopped answer counts once: as the problem kind `answer`, not also as a failed task. In
 `AuditOverview.failures` it is `OUTPUT_BLOCKED`.

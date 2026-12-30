@@ -51,6 +51,13 @@ class WaitingRole(Contract):
     has_account: bool
 
 
+class LatestLogin(Contract):
+    id: UUID
+    # The email, if this person has no name.
+    name: str
+    last_login_at: UtcDatetime
+
+
 class SystemInfo(Contract):
     storage: Literal["memory", "postgres"]
     # Null means the pretend AI.
@@ -61,6 +68,10 @@ class SystemInfo(Contract):
 class AdminOverview(Contract):
     # How many people have an account.
     people: int
+    # How many people logged in since the last of the 7 days began.
+    logged_in_today: int
+    # The newest first.
+    latest_logins: list[LatestLogin]
     # Everyone's tasks on each of the 7 days that start at `from`.
     tasks_per_day: list[int]
     # Everyone's files. A status that no file has is left out.

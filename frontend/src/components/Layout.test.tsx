@@ -16,7 +16,7 @@ afterEach(() => {
   session.set(null)
 })
 
-function openAs(role: Role, path = '/analytics') {
+function openAs(role: Role, path = '/unknown') {
   session.set({ accessToken: 'token', name: 'Priya', role })
   render(
     <MemoryRouter initialEntries={[path]}>
@@ -33,7 +33,7 @@ const stopsIn = (group: string) =>
 test('users see only their own work', () => {
   vi.spyOn(api, 'getMyCounts').mockResolvedValue(NOTHING)
   openAs('user')
-  expect(stopsIn('Your work')).toEqual(['Tasks', 'Files', 'Analytics'])
+  expect(stopsIn('Your work')).toEqual(['Dashboard', 'Tasks', 'Files'])
   expect(screen.queryByRole('list', { name: 'Check the website' })).toBeNull()
   expect(screen.getByRole('link', { name: 'New task' })).toHaveAttribute('href', '/tasks/new')
 })

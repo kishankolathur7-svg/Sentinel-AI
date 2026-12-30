@@ -60,7 +60,7 @@ class ClaimCompletenessVerifier(Protocol):
     ) -> bool: ...
 
 
-_NUMERIC_PATTERN = re.compile(r"(?<![\w.])-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?(?![\w.])")
+_NUMERIC_PATTERN = re.compile(r"(?<![\w.])-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?(?!\w|\.\d)")
 
 _ALLOWED_OPERATIONS = {"total", "average", "percentage", "comparison"}
 _RESULT_TOLERANCE = Decimal("0.000001")

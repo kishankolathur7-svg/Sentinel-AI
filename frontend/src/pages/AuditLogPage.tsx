@@ -23,6 +23,8 @@ const ACTIONS = [
   'safety.input_passed',
   'safety.input_blocked',
   'safety.output_blocked',
+  'safety.document_privacy_passed',
+  'safety.document_blocked',
   'role.changed',
 ]
 

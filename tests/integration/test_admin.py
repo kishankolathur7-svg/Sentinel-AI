@@ -59,6 +59,8 @@ def test_only_admins_may_use_it(client, login, assert_error, set_role, overview)
 def test_an_empty_system(client, admin, settings, overview):
     assert overview() == {
         "people": 0,
+        "logged_in_today": 0,
+        "latest_logins": [],
         "tasks_per_day": [0] * 7,
         "documents": {},
         "waiting": [],
@@ -175,6 +177,25 @@ class TestAccounts:
             ],
             "next_cursor": None,
         }
+
+    def test_shows_the_latest_logins(self, app, people, overview):
+        """`from` is the start of the day 6 days ago, so today starts 6 days later."""
+        today = START + timedelta(days=6)
+        logins = [today + timedelta(hours=2), today - timedelta(seconds=1), None]
+        with app.state.engine.begin() as db:
+            for person, moment in zip(people, logins, strict=True):
+                change = update(users).where(users.c.id == person["id"])
+                db.execute(change.values(last_login_at=moment))
+        found = overview()
+        assert found["logged_in_today"] == 1
+        assert found["latest_logins"] == [
+            {"id": str(people[0]["id"]), "name": "Priya", "last_login_at": "2026-01-31T11:00:00Z"},
+            {
+                "id": str(people[1]["id"]),
+                "name": "sam@example.com",
+                "last_login_at": "2026-01-31T08:59:59Z",
+            },
+        ]
 
     def test_shows_who_you_are_and_counts_tasks_since_the_start(
         self, client, admin, admin_with_account

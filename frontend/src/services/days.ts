@@ -8,5 +8,5 @@ export function daysAgo(days: number) {
 
 export const weekday = (date: Date) => date.toLocaleDateString(undefined, { weekday: 'short' })
 
-/** Both dashboards show the same 7 days: today and the 6 days before. */
+/** All dashboards show the same 7 days: today and the 6 days before. */
 export const weekStart = () => daysAgo(6).toISOString()

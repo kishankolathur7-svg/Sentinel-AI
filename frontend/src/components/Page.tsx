@@ -31,7 +31,7 @@ export function Page({ title, before, intro, action, children }: Props) {
           <h1 ref={heading} tabIndex={-1} className="break-words">
             {title}
           </h1>
-          {intro && <p className="mt-3.5 max-w-[46ch] text-lg">{intro}</p>}
+          {intro && <p className="mt-3.5 max-w-[66ch] text-lg">{intro}</p>}
         </div>
         {action}
       </header>

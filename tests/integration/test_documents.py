@@ -6,7 +6,9 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from app.core.interfaces import EmbeddingResponse
 from app.main import stop_background_work
+from app.reliability.exceptions import ServiceUnavailableError
 
 TEN_MB = 10 * 1024 * 1024
 
@@ -117,6 +119,18 @@ def test_the_list_shows_your_own_files_newest_first_in_pages(client, alice, bob,
     assert (seen, pages) == (names[::-1], 3)
 
 
+def test_the_list_can_show_only_files_with_one_status(client, alice, bob, upload, was_read):
+    for headers in (alice, bob):
+        for name, content in (("good.txt", b"hello"), ("empty.txt", b"  ")):
+            was_read(headers, upload(headers, name, content).json()["id"])
+
+    def names(status):
+        page = client.get("documents", headers=alice, params={"status": status}).json()
+        return [document["filename"] for document in page["items"]]
+
+    assert (names("FAILED"), names("READY"), names("UNREAD")) == (["empty.txt"], ["good.txt"], [])
+
+
 def test_the_list_needs_a_valid_cursor_and_limit(client, alice, assert_error):
     wrong = client.get("documents", headers=alice, params={"cursor": "abc"})
     assert_error(wrong, 400, "CURSOR_INVALID")
@@ -136,6 +150,72 @@ def test_a_file_says_why_it_could_not_be_read(alice, upload, was_read):
     assert document["error"]["retryable"] is False
 
 
+@pytest.fixture
+def file_events(app, client, login):
+    """What the audit log says about one file, without the upload itself."""
+
+    def _file_events(document_id):
+        stop_background_work(app)  # so that the last event is saved
+        params = {"search": document_id}
+        items = client.get("audit/events", headers=login("auditor"), params=params).json()["items"]
+        return {
+            event["event_type"]: event["details"]
+            for event in items
+            if event["event_type"] != "document.uploaded"
+        }
+
+    return _file_events
+
+
+@pytest.mark.parametrize(
+    ("content", "action"),
+    [(b"The rent is 900 euros", "allow"), (b"Write to anna@example.com", "redact")],
+)
+def test_the_audit_log_says_that_a_file_was_checked(
+    alice, upload, was_read, file_events, content, action
+):
+    document_id = upload(alice, "letter.txt", content).json()["id"]
+    assert was_read(alice, document_id)["status"] == "READY"
+    events = file_events(document_id)
+    assert events == {
+        "safety.document_privacy_passed": {"action": action},
+        "document.processed": {"chunks": 1},
+    }
+
+
+def test_a_file_with_private_numbers_is_blocked(app, alice, upload, was_read, file_events):
+    content = b"Card 4111 1111 1111 1111, password: hunter2"
+    document = was_read(alice, upload(alice, "cards.txt", content).json()["id"])
+    assert (document["status"], document["error"]["code"]) == ("FAILED", "FILE_BLOCKED")
+    assert document["error"]["retryable"] is False
+    owner_id = UUID(document["owner_id"])
+    assert app.state.repositories.chunks.list(owner_id, "mock", document_id=None) == []
+
+    events = file_events(document["id"])
+    assert set(events) == {"safety.document_blocked", "document.failed"}
+    assert events["document.failed"] == {"code": "FILE_BLOCKED"}
+    blocked = events["safety.document_blocked"]
+    assert blocked["stage"] == "privacy"
+    assert {"credit_card", "password"} <= set(blocked["violations"])
+    assert "4111" not in str(events)
+    assert "hunter2" not in str(events)
+
+
+def test_a_file_with_too_much_text_says_so(alice, upload, was_read):
+    content = b"word " * 200_001
+    document = was_read(alice, upload(alice, "long.txt", content).json()["id"])
+    assert (document["status"], document["error"]["code"]) == ("FAILED", "FILE_TOO_LONG")
+
+
+def test_an_unusable_answer_of_the_ai_can_be_tried_again(app, alice, upload, was_read):
+    app.state.ai.embedder.embed = lambda text: EmbeddingResponse(
+        vector=[], model="mock", is_mock=True
+    )
+    document = was_read(alice, upload(alice).json()["id"])
+    assert document["error"]["code"] == "AI_UNAVAILABLE"
+    assert document["error"]["retryable"] is True
+
+
 def test_an_unknown_problem_with_a_file_hides_the_details(app, alice, upload, was_read):
     app.state.repositories.files.read = lambda _: 1 / 0
     document = was_read(alice, upload(alice).json()["id"])
@@ -145,7 +225,13 @@ def test_an_unknown_problem_with_a_file_hides_the_details(app, alice, upload, wa
 
 def test_a_file_can_be_read_again(app, client, alice, upload, was_read):
     embedder = app.state.ai.embedder
-    working, embedder._provider = embedder._provider, None  # every call fails now
+
+    class UnavailableEmbedder:
+        def embed(self, text):
+            raise ServiceUnavailableError()
+
+    working = embedder._provider
+    embedder._provider = UnavailableEmbedder()
     document_id = upload(alice).json()["id"]
     failed = was_read(alice, document_id)
     assert (failed["error"]["code"], failed["error"]["retryable"]) == ("AI_UNAVAILABLE", True)

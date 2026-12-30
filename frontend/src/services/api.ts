@@ -4,9 +4,11 @@ import type {
   AuditOverview,
   Document,
   DocumentPage,
+  DocumentStatus,
   ErrorDetail,
   Health,
   MyCounts,
+  MyWeek,
   PersonPage,
   Problem,
   ProblemKind,
@@ -116,13 +118,15 @@ export const api = {
 
   getMyCounts: () => call<MyCounts>('/me/counts'),
 
+  getMyWeek: (from: string) => call<MyWeek>(`/me/week?${toQuery({ from })}`),
+
   uploadDocument(file: File) {
     const form = new FormData()
     form.append('file', file)
     return call<Document>('/documents', { method: 'POST', body: form })
   },
 
-  listDocuments: (options: { cursor?: string } = {}) =>
+  listDocuments: (options: { status?: DocumentStatus; cursor?: string; limit?: number } = {}) =>
     call<DocumentPage>(`/documents?${toQuery(options)}`),
 
   getDocument: (id: string) => call<Document>(`/documents/${encodeURIComponent(id)}`),
@@ -142,7 +146,7 @@ export const api = {
   createTask: (task: TaskCreate, idempotencyKey: string) =>
     call<Task>('/tasks', sendJson(task, { 'Idempotency-Key': idempotencyKey })),
 
-  listTasks: (options: { status?: TaskStatus; cursor?: string } = {}) =>
+  listTasks: (options: { status?: TaskStatus; cursor?: string; limit?: number } = {}) =>
     call<TaskPage>(`/tasks?${toQuery(options)}`),
 
   getTask: (id: string) => call<Task>(`/tasks/${encodeURIComponent(id)}`),

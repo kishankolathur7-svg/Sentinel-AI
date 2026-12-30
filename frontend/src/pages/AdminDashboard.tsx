@@ -1,23 +1,17 @@
-import { useState, type FormEvent } from 'react'
-import { Link } from 'react-router'
-import { Bars } from '../components/Bars'
+import { useRef, useState, type FormEvent, type RefObject } from 'react'
+import { Card, DayBars, Donut, Face, Numbers, ToDo, type ToDoItem } from '../components/Cards'
 import { ShortDateTime } from '../components/DateTime'
-import { Empty, ErrorMessage, Loading } from '../components/Feedback'
+import { ErrorMessage, Loading } from '../components/Feedback'
 import { Page } from '../components/Page'
 import { useLoad } from '../hooks/useLoad'
 import { usePages } from '../hooks/usePages'
 import { api } from '../services/api'
-import { daysAgo, weekday, weekStart } from '../services/days'
+import { weekStart } from '../services/days'
+import { fileParts, sum } from '../services/numbers'
 import { ROLES } from '../services/session'
-import type { AdminOverview, DocumentStatus, Person, PersonPage, Role } from '../types/api'
+import type { AdminOverview, Person, PersonPage, Role, WaitingRole } from '../types/api'
 
 const A_ROLE: Record<Role, string> = { user: 'a user', auditor: 'an auditor', admin: 'an admin' }
-
-const FILES: Record<DocumentStatus, string> = {
-  READY: 'Ready for the AI',
-  FAILED: 'Could not be read',
-  UNREAD: 'Not read yet',
-}
 
 async function load() {
   const from = weekStart()
@@ -30,78 +24,35 @@ async function load() {
 
 export function AdminDashboard() {
   const { state, reload } = useLoad(load)
+  const email = useRef<HTMLInputElement>(null)
   return (
     <Page
       title="Admin dashboard"
       intro="Who can use the website, and is everything running?"
       action={
-        <Link to="/audit" className="button">
-          Open the audit log
-        </Link>
+        <button type="button" className="button" onClick={() => email.current?.focus()}>
+          Give someone a role
+        </button>
       }
     >
       {state.status === 'loading' && <Loading what="the dashboard" />}
       {state.status === 'error' && <ErrorMessage error={state.error} onRetry={reload} />}
-      {state.status === 'ready' && (
-        <div className="space-y-16">
-          <Setup system={state.data.overview.system} />
-          <Roles {...state.data} onChange={reload} />
-          <Work overview={state.data.overview} />
-        </div>
-      )}
+      {state.status === 'ready' && <Cards {...state.data} email={email} onChange={reload} />}
     </Page>
   )
 }
 
-function Setup({ system }: { system: AdminOverview['system'] }) {
-  const inDatabase = system.storage === 'postgres'
-  const stops = [
-    { name: 'Website', text: 'Running', done: true },
-    {
-      name: 'Database',
-      text: inDatabase ? 'Connected' : 'Not connected. Everything is lost after a restart.',
-      done: inDatabase,
-    },
-    {
-      name: 'Real AI',
-      text: system.ai_model ?? 'Not connected. Answers are pretend.',
-      done: system.ai_model !== null,
-    },
-    {
-      name: 'Test logins',
-      text: system.dev_login_enabled ? 'Still on. Switch them off.' : 'Off',
-      done: !system.dev_login_enabled,
-    },
-  ]
-  const toDo = stops.filter((stop) => !stop.done).length
-  return (
-    <section aria-labelledby="setup">
-      <h2 id="setup">
-        {toDo === 0
-          ? 'Everything is ready for real people'
-          : `${toDo} ${toDo === 1 ? 'thing' : 'things'} to do before real people use it`}
-      </h2>
-      <ul className="setup mt-7.5">
-        {stops.map(({ name, text, done }) => (
-          <li key={name} className={done ? undefined : 'to-do'}>
-            <strong className="block text-[1.1875rem]">{name}</strong>
-            <span className="mt-0.5 block wrap-anywhere">{text}</span>
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
-interface RolesProps {
+interface CardsProps {
   from: string
   overview: AdminOverview
   people: PersonPage
+  /** The field to give someone a role. The button on top of the page jumps to it. */
+  email: RefObject<HTMLInputElement | null>
   /** Called after a role was saved. */
   onChange: () => void
 }
 
-function Roles({ from, overview, people, onChange }: RolesProps) {
+function Cards({ from, overview, people, email, onChange }: CardsProps) {
   const [message, setMessage] = useState('')
   // The list keeps what was loaded, so roles that were changed here are remembered on top of it.
   const [changed, setChanged] = useState<Record<string, Role>>({})
@@ -111,7 +62,11 @@ function Roles({ from, overview, people, onChange }: RolesProps) {
     setMessage('')
     await api.setRole(email, role)
     setChanged((roles) => ({ ...roles, [toKey(email)]: role }))
-    setMessage(`Saved. ${name} is ${A_ROLE[role]} from the next login.`)
+    setMessage(
+      role === 'user' && waiting.has(toKey(email))
+        ? `Saved. ${name} has no role any more.`
+        : `Saved. ${name} is ${A_ROLE[role]} from the next login.`,
+    )
     onChange()
   }
 
@@ -121,18 +76,141 @@ function Roles({ from, overview, people, onChange }: RolesProps) {
     return waiting.has(key) ? role : (changed[key] ?? role)
   }
 
+  const toDo = [...setupToDo(overview.system), ...overview.waiting.map((p) => roleToDo(p, save))]
+  const days = overview.tasks_per_day
+  const files = overview.documents
   return (
-    <div className="grid grid-cols-1 items-start gap-x-12 gap-y-11 min-[69rem]:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]">
+    <div className="cards">
+      <Numbers
+        items={[
+          {
+            icon: toDo.length > 0 ? 'attention' : 'yes',
+            count: toDo.length,
+            name: 'To do',
+            text: toDo.length > 0 ? 'Before real people use it' : 'Ready for real people',
+            act: toDo.length > 0,
+          },
+          {
+            icon: 'people',
+            count: overview.people,
+            name: 'People',
+            text: `${overview.logged_in_today.toLocaleString()} logged in today`,
+          },
+          {
+            icon: 'tasks',
+            count: sum(days),
+            name: 'Tasks in 7 days',
+            text: `${days[days.length - 1].toLocaleString()} of them today`,
+          },
+          {
+            icon: 'files',
+            count: sum(Object.values(files)),
+            name: 'Files',
+            text: `${(files.FAILED ?? 0).toLocaleString()} could not be read`,
+          },
+        ]}
+      />
+      <div className="cards wide-first">
+        <Card title="Tasks each day">
+          <DayBars counts={days} />
+        </Card>
+        <Card title="Files">
+          <Donut
+            label="Files by status"
+            parts={fileParts(files)}
+            empty="Nobody has added a file yet."
+          />
+        </Card>
+      </div>
+      <div className="cards wide-last">
+        <LastLogins logins={overview.latest_logins} />
+        <ToDo items={toDo} done="Everything is ready for real people." />
+      </div>
       <People
         from={from}
-        total={overview.people}
         firstPage={people}
         message={message}
         currentRole={currentRole}
         onSave={save}
       />
-      <GiveRole waiting={overview.waiting} onSave={save} />
+      <GiveRole email={email} onSave={save} />
     </div>
+  )
+}
+
+/** What is still missing before real people can use the website. */
+function setupToDo(system: AdminOverview['system']): ToDoItem[] {
+  const items: ToDoItem[] = []
+  if (system.storage === 'memory') {
+    items.push({
+      id: 'database',
+      title: 'Connect the database',
+      text: 'Everything is lost after a restart.',
+    })
+  }
+  if (system.ai_model === null) {
+    items.push({ id: 'ai', title: 'Connect a real AI', text: 'Answers are pretend until then.' })
+  }
+  if (system.dev_login_enabled) {
+    items.push({
+      id: 'logins',
+      title: 'Switch off the test logins',
+      text: 'Anyone could log in with them.',
+    })
+  }
+  return items
+}
+
+const roleToDo = (person: WaitingRole, onSave: SaveRole): ToDoItem => ({
+  id: person.email,
+  title: person.has_account
+    ? `Ask ${person.email} to confirm the email`
+    : `Ask ${person.email} to sign up`,
+  text: `${ROLES[person.role]}, ${person.has_account ? 'email not confirmed yet' : 'no account yet'}`,
+  action: <RemoveRole email={person.email} onSave={onSave} />,
+})
+
+function RemoveRole({ email, onSave }: { email: string; onSave: SaveRole }) {
+  const { busy, error, run } = useAction()
+  return (
+    <div>
+      <button
+        type="button"
+        className="button-quiet min-h-11 px-4"
+        aria-label={`Remove the role of ${email}`}
+        aria-disabled={busy}
+        onClick={() => run(() => onSave(email, 'user'))}
+      >
+        Remove
+      </button>
+      {error && (
+        <p role="alert" className="field-error">
+          {error.message}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function LastLogins({ logins }: { logins: AdminOverview['latest_logins'] }) {
+  return (
+    <Card title="Last logins">
+      {logins.length === 0 ? (
+        <p className="mt-4">Nobody with an account has logged in yet.</p>
+      ) : (
+        <ul className="mt-3">
+          {logins.map(({ id, name, last_login_at }) => (
+            <li key={id} className="flex items-center gap-3.5 py-2.25">
+              <Face name={name} />
+              <strong className="min-w-0 wrap-anywhere">{name}</strong>
+              <span className="ml-auto text-right text-muted">
+                <ShortDateTime value={last_login_at} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   )
 }
 
@@ -143,33 +221,33 @@ type SaveRole = (email: string, role: Role, name?: string) => Promise<void>
 
 interface PeopleProps {
   from: string
-  total: number
   firstPage: PersonPage
   message: string
   currentRole: (person: Person) => Role
   onSave: SaveRole
 }
 
-const HEAD = 'pr-5 pb-2.5 text-left text-base font-semibold text-muted last:pr-0'
-const CELL = 'border-t-2 border-ink py-3 pr-5 text-left font-normal last:pr-0'
+const HEAD = 'pr-5 pb-2.5 text-left text-base font-semibold text-muted last:pr-0 last:text-right'
+const CELL = 'border-t-2 border-ink py-3 pr-5 text-left font-normal last:pr-0 last:text-right'
 
-function People({ from, total, firstPage, message, currentRole, onSave }: PeopleProps) {
+function People({ from, firstPage, message, currentRole, onSave }: PeopleProps) {
   const { items, hasMore, loadMore, loadingMore, error } = usePages(firstPage, (cursor) =>
     api.listPeople({ from, cursor }),
   )
   return (
-    <section aria-labelledby="people">
-      <div className="mb-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
-        <h2 id="people">{total === 1 ? '1 person' : `${total.toLocaleString()} people`}</h2>
+    <Card
+      title="People"
+      action={
         <p role="status" className="font-bold wrap-anywhere">
           {message}
         </p>
-      </div>
+      }
+    >
       {items.length === 0 ? (
-        <Empty title="No accounts yet">People appear here after they sign up.</Empty>
+        <p className="mt-4">No accounts yet. People appear here after they sign up.</p>
       ) : (
-        <div className="-m-1 overflow-x-auto p-1">
-          <table aria-labelledby="people" className="w-full min-w-140 table-fixed">
+        <div className="-mx-1 mt-3.5 -mb-1 overflow-x-auto p-1">
+          <table aria-label="People" className="w-full min-w-160 table-fixed">
             <thead>
               <tr>
                 <th scope="col" className={`${HEAD} w-[34%]`}>
@@ -182,7 +260,7 @@ function People({ from, total, firstPage, message, currentRole, onSave }: People
                   Last login
                 </th>
                 <th scope="col" className={`${HEAD} w-[13%]`}>
-                  Tasks this week
+                  Tasks in 7 days
                 </th>
               </tr>
             </thead>
@@ -190,12 +268,17 @@ function People({ from, total, firstPage, message, currentRole, onSave }: People
               {items.map((person) => (
                 <tr key={person.id}>
                   <th scope="row" className={CELL}>
-                    <strong className="block text-[1.1875rem] leading-tight wrap-anywhere">
-                      {nameOf(person)}
-                    </strong>
-                    {person.name && (
-                      <span className="text-base wrap-anywhere text-muted">{person.email}</span>
-                    )}
+                    <span className="flex items-center gap-3.5">
+                      <Face name={nameOf(person)} />
+                      <span className="min-w-0 wrap-anywhere">
+                        <strong className="block text-[1.1875rem] leading-tight">
+                          {nameOf(person)}
+                        </strong>
+                        {person.name && (
+                          <span className="text-base text-muted">{person.email}</span>
+                        )}
+                      </span>
+                    </span>
                   </th>
                   <td className={CELL}>
                     {person.is_you || !person.email ? (
@@ -230,14 +313,14 @@ function People({ from, total, firstPage, message, currentRole, onSave }: People
       {hasMore && (
         <button
           type="button"
-          className="button-quiet mt-5"
+          className="button-quiet mt-5 self-start"
           aria-disabled={loadingMore}
           onClick={loadMore}
         >
           {loadingMore ? 'Loading…' : 'Show more people'}
         </button>
       )}
-    </section>
+    </Card>
   )
 }
 
@@ -333,7 +416,12 @@ function RoleOptions({ roles }: { roles: Role[] }) {
   ))
 }
 
-function GiveRole({ waiting, onSave }: { waiting: AdminOverview['waiting']; onSave: SaveRole }) {
+interface GiveRoleProps {
+  email: RefObject<HTMLInputElement | null>
+  onSave: SaveRole
+}
+
+function GiveRole({ email: field, onSave }: GiveRoleProps) {
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<Role>('auditor')
   const { busy, error, run } = useAction()
@@ -347,14 +435,17 @@ function GiveRole({ waiting, onSave }: { waiting: AdminOverview['waiting']; onSa
   }
 
   return (
-    <section aria-labelledby="give" className="bg-white p-[clamp(1.25rem,2.4vw,1.875rem)]">
-      <h2 id="give">Give someone a role</h2>
-      <form onSubmit={add} className="mt-5 space-y-4">
-        <div>
+    <Card title="Give someone a role">
+      <p className="mt-2 max-w-prose">
+        They do not need an account yet. The role works from their next login.
+      </p>
+      <form onSubmit={add} className="mt-4 flex flex-wrap items-end gap-4">
+        <div className="flex-[1_1_18rem]">
           <label htmlFor="email" className="label">
             Email
           </label>
           <input
+            ref={field}
             id="email"
             type="email"
             required
@@ -364,7 +455,7 @@ function GiveRole({ waiting, onSave }: { waiting: AdminOverview['waiting']; onSa
             onChange={(event) => setEmail(event.target.value)}
           />
         </div>
-        <div>
+        <div className="flex-[0_1_12rem]">
           <label htmlFor="role" className="label">
             Role
           </label>
@@ -377,94 +468,15 @@ function GiveRole({ waiting, onSave }: { waiting: AdminOverview['waiting']; onSa
             <RoleOptions roles={['auditor', 'admin']} />
           </select>
         </div>
-        <button type="submit" className="button w-full" aria-disabled={busy}>
+        <button type="submit" className="button" aria-disabled={busy}>
           {busy ? 'Saving…' : 'Add'}
         </button>
-        {error && (
-          <p role="alert" className="field-error">
-            {error.message}
-          </p>
-        )}
       </form>
-      {waiting.length > 0 && (
-        <>
-          <h3 id="waiting" className="mt-7.5 font-sans text-[1.0625rem] font-bold">
-            Has a role, but it does not work yet
-          </h3>
-          <ul aria-labelledby="waiting" className="mt-2">
-            {waiting.map((person) => (
-              <li
-                key={person.email}
-                className="flex flex-wrap items-center justify-between gap-x-4 border-t-2 border-ink py-2.5"
-              >
-                <div className="min-w-0 wrap-anywhere">
-                  {person.email}
-                  <span className="block text-base text-muted">
-                    {ROLES[person.role]},{' '}
-                    {person.has_account ? 'email not confirmed yet' : 'no account yet'}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="min-h-11 cursor-pointer font-bold underline underline-offset-4 hover:opacity-85"
-                  aria-label={`Remove the role of ${person.email}`}
-                  onClick={() => run(() => onSave(person.email, 'user'))}
-                >
-                  Remove
-                </button>
-              </li>
-            ))}
-          </ul>
-        </>
+      {error && (
+        <p role="alert" className="field-error">
+          {error.message}
+        </p>
       )}
-    </section>
-  )
-}
-
-function Work({ overview }: { overview: AdminOverview }) {
-  const days = overview.tasks_per_day
-  const tasks = days.reduce((sum, count) => sum + count, 0)
-  const most = Math.max(...days, 1)
-  const files = (Object.keys(FILES) as DocumentStatus[])
-    .map((status) => ({ name: FILES[status], count: overview.documents[status] ?? 0 }))
-    .filter((row) => row.count > 0)
-  const total = files.reduce((sum, row) => sum + row.count, 0)
-
-  return (
-    <div className="grid grid-cols-1 items-start gap-x-14 gap-y-11 min-[54rem]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-      <section aria-labelledby="work">
-        <h2 id="work">
-          {tasks.toLocaleString()} {tasks === 1 ? 'task' : 'tasks'} in the last 7 days
-        </h2>
-        <ul aria-label="Tasks each day" className="mt-6 flex">
-          {days.map((count, index) => {
-            const ago = days.length - 1 - index
-            return (
-              <li key={ago} className="flex flex-1 flex-col items-center justify-end">
-                <strong className="order-1">{count.toLocaleString()}</strong>
-                <span
-                  aria-hidden="true"
-                  className="order-2 mt-1.5 w-6 rounded-t-sm bg-ink"
-                  style={{ height: `${(count / most) * 11}rem` }}
-                />
-                <span className="order-3 self-stretch border-t-2 border-ink pt-2 text-center text-base">
-                  {ago === 0 ? 'Today' : weekday(daysAgo(ago))}
-                </span>
-              </li>
-            )
-          })}
-        </ul>
-      </section>
-      <section aria-labelledby="files">
-        <h2 id="files">
-          {total.toLocaleString()} {total === 1 ? 'file' : 'files'}
-        </h2>
-        {files.length > 0 ? (
-          <Bars label="Files by status" rows={files} />
-        ) : (
-          <p className="mt-4">Nobody has added a file yet.</p>
-        )}
-      </section>
-    </div>
+    </Card>
   )
 }

@@ -1,8 +1,6 @@
-import re
-
 from .config import safety_config
 from .schemas import RiskLevel, SafetyResult
-from .sensitive_data import SENSITIVE_PATTERNS
+from .sensitive_data import sensitive_categories
 
 
 def validate_output(output: object) -> SafetyResult:
@@ -45,11 +43,7 @@ def validate_output(output: object) -> SafetyResult:
 
     # Detect sensitive data leakage
     if safety_config.enable_sensitive_data_detection:
-        violations = []
-
-        for category, pattern in SENSITIVE_PATTERNS.items():
-            if re.search(pattern, output, re.IGNORECASE):
-                violations.append(f"output_sensitive_{category}")
+        violations = [f"output_sensitive_{category}" for category in sensitive_categories(output)]
 
         if violations:
             return SafetyResult(
