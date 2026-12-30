@@ -3,9 +3,10 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Header, Query
 
-from app.api.dependencies import Repos, TraceId, new_audit_event
+from app.api.dependencies import CurrentAI, Repos, Runner, TraceId
 from app.api.pagination import decode_cursor, encode_cursor
 from app.auth.dependencies import User
+from app.core.audit import new_audit_event
 from app.core.errors import ApiError, not_found
 from app.core.repositories import IdempotencyConflictError, ListPosition
 from app.safety.safety_pipeline import safety_pipeline
@@ -20,6 +21,8 @@ def create_task(
     body: TaskCreate,
     user: User,
     repos: Repos,
+    ai: CurrentAI,
+    runner: Runner,
     trace_id: TraceId,
     idempotency_key: Annotated[
         str,
@@ -30,8 +33,7 @@ def create_task(
         ),
     ],
 ) -> Task:
-    """Validate and queue a task."""
-
+    """Check and start a task. It answers at once; ask for the task again to see how far it is."""
     if body.document_id and repos.documents.get(body.document_id, owner_id=user.id) is None:
         raise not_found("Document")
 
@@ -68,15 +70,30 @@ def create_task(
         intent=None,
         result=None,
         error=None,
-        is_mock=True,
+        is_mock=ai.is_mock,
         trace_id=trace_id,
         created_at=now,
         updated_at=now,
         completed_at=None,
     )
 
+    # Saved together with the task, so that neither exists without the other.
+    events = [
+        new_audit_event(
+            event_type,
+            actor_id=user.id,
+            trace_id=trace_id,
+            task_id=task.id,
+            document_id=task.document_id,
+            details=details,
+        )
+        for event_type, details in (
+            ("task.created", {"status": task.status.value}),
+            ("safety.input_passed", {"risk_level": safety_result.risk_level.value}),
+        )
+    ]
     try:
-        task, was_created = repos.tasks.create(task, idempotency_key)
+        task, was_created = repos.tasks.create(task, idempotency_key, events=events)
     except IdempotencyConflictError as exc:
         raise ApiError(
             409,
@@ -85,30 +102,7 @@ def create_task(
         ) from exc
 
     if was_created:
-        repos.audit.add(
-            new_audit_event(
-                "task.created",
-                actor_id=user.id,
-                trace_id=trace_id,
-                task_id=task.id,
-                document_id=task.document_id,
-                details={"status": task.status.value},
-            )
-        )
-
-        repos.audit.add(
-            new_audit_event(
-                "safety.input_passed",
-                actor_id=user.id,
-                trace_id=trace_id,
-                task_id=task.id,
-                document_id=task.document_id,
-                details={
-                    "risk_level": safety_result.risk_level.value,
-                },
-            )
-        )
-
+        runner.start(task)
     return task
 
 

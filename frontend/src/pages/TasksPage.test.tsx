@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { App } from '../App'
@@ -103,12 +103,67 @@ test('a waiting task says honestly that decisions cannot be made here yet', asyn
 })
 
 test.each([
-  ['RUNNING', null, 'No result yet.'],
+  ['RUNNING', null, 'The AI is working on it.'],
+  ['WAITING_APPROVAL', null, 'No result yet.'],
   ['CANCELLED', '2026-01-31T10:00:00Z', 'No result.'],
 ] as const)('without a result, a %s task says so', async (status, completed_at, text) => {
   vi.spyOn(api, 'getTask').mockResolvedValue(makeTask('7', status, { completed_at }))
   open('/tasks/7')
   expect(await screen.findByText(text)).toBeVisible()
+})
+
+const ANSWER = {
+  answer: 'Sales were highest in May.',
+  model: 'm',
+  sources: [{ document_id: 'd', filename: 'sales.csv', score: 0.9 }],
+}
+
+test('a running task shows its answer by itself, with the file it came from', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    const now = new Date().toISOString()
+    const done = makeTask('7', 'SUCCEEDED', { result: ANSWER, completed_at: now })
+    const getTask = vi
+      .spyOn(api, 'getTask')
+      .mockResolvedValueOnce(makeTask('7', 'QUEUED', { created_at: now }))
+      .mockResolvedValueOnce(makeTask('7', 'RUNNING', { created_at: now }))
+      .mockResolvedValue(done)
+    open('/tasks/7')
+    expect(await screen.findByText('The AI is working on it.')).toBeVisible()
+    await act(() => vi.advanceTimersByTimeAsync(2_100))
+    expect(getTask).toHaveBeenCalledTimes(2)
+    await act(() => vi.advanceTimersByTimeAsync(2_100))
+    expect(await screen.findByText(ANSWER.answer)).toBeVisible()
+    expect(screen.getByText('sales.csv')).toBeVisible()
+    expect(screen.queryByText(/pretend answer/)).toBeNull()
+
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(getTask).toHaveBeenCalledTimes(3) // it stops asking when the task is done
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('a pretend answer says that it is one', async () => {
+  const task = makeTask('7', 'SUCCEEDED', { result: ANSWER, is_mock: true })
+  vi.spyOn(api, 'getTask').mockResolvedValue(task)
+  open('/tasks/7')
+  expect(await screen.findByText(/pretend answer/)).toBeVisible()
+})
+
+test('a failed task says why, and offers a new one', async () => {
+  const error = {
+    code: 'NO_TEXT_IN_FILE',
+    message: 'No text was found in this file.',
+    trace_id: 't',
+    retryable: false,
+  }
+  vi.spyOn(api, 'getTask').mockResolvedValue(
+    makeTask('7', 'FAILED', { error, completed_at: '2026-01-31T10:00:00Z' }),
+  )
+  open('/tasks/7')
+  expect(await screen.findByText(error.message)).toBeVisible()
+  expect(screen.getByRole('link', { name: 'Start a new task' })).toBeVisible()
 })
 
 test('a task that cannot be loaded shows the reason', async () => {

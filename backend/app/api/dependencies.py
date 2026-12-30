@@ -1,4 +1,4 @@
-"""Hands each route the storage it needs, chosen once in `create_app()`."""
+"""Hands each route the storage and services it needs, chosen once in `create_app()`."""
 
 from dataclasses import dataclass
 from typing import Annotated

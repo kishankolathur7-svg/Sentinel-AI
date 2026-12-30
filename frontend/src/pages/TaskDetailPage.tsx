@@ -1,4 +1,4 @@
-import { useCallback, type ReactNode } from 'react'
+import { useCallback, useEffect, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { DateTime } from '../components/DateTime'
 import { ErrorMessage, Loading } from '../components/Feedback'
@@ -8,7 +8,7 @@ import { STATUS_LABELS } from '../components/StatusLine'
 import { Stop } from '../components/Stop'
 import { useLoad } from '../hooks/useLoad'
 import { api } from '../services/api'
-import type { Task, TaskStatus } from '../types/api'
+import type { Task, TaskAnswer, TaskStatus } from '../types/api'
 
 const HEADING_LENGTH = 80
 
@@ -27,6 +27,8 @@ export function TaskDetailPage() {
 function TaskLoader({ id }: { id: string }) {
   const load = useCallback(() => api.getTask(id), [id])
   const { state, reload, reloading } = useLoad(load)
+  const task = state.status === 'ready' ? state.data : null
+  useRefreshWhileWorking(task, reload)
 
   return (
     <Page
@@ -44,6 +46,20 @@ function TaskLoader({ id }: { id: string }) {
       )}
     </Page>
   )
+}
+
+const isWorking = ({ status }: Task) => status === 'QUEUED' || status === 'RUNNING'
+
+/** Looks again every 2 seconds, and less often once a task takes more than a minute. */
+function useRefreshWhileWorking(task: Task | null, reload: () => void) {
+  useEffect(() => {
+    if (!task || !isWorking(task)) return
+    const age = Date.now() - Date.parse(task.created_at)
+    const timer = setTimeout(reload, age < 60_000 ? 2_000 : 15_000)
+    return () => clearTimeout(timer)
+    // `task` is a new object after every load, so this runs once for each answer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task])
 }
 
 interface DetailsProps {
@@ -68,7 +84,9 @@ function TaskDetails({ task, refreshing, onRefresh }: DetailsProps) {
           <h2 id="result" className="mb-3">
             Result
           </h2>
-          <Result task={task} />
+          <div aria-live="polite">
+            <Result task={task} />
+          </div>
         </section>
         <dl className="border-b-2 border-ink">
           {task.request.length > HEADING_LENGTH && (
@@ -110,14 +128,17 @@ function TaskDetails({ task, refreshing, onRefresh }: DetailsProps) {
                 <DateTime value={task.completed_at} />
               </p>
             )}
-            <button
-              type="button"
-              className="button-quiet mt-4"
-              aria-disabled={refreshing}
-              onClick={onRefresh}
-            >
-              {refreshing ? 'Refreshing…' : 'Refresh status'}
-            </button>
+            {isWorking(task) && <p className="text-muted">This page updates by itself.</p>}
+            {!isWorking(task) && !task.completed_at && (
+              <button
+                type="button"
+                className="button-quiet mt-4"
+                aria-disabled={refreshing}
+                onClick={onRefresh}
+              >
+                {refreshing ? 'Refreshing…' : 'Refresh status'}
+              </button>
+            )}
           </Stop>
         </ol>
         <p className="mt-8 max-w-prose text-muted">
@@ -134,24 +155,59 @@ const STOP_LOOKS: Partial<Record<TaskStatus, 'ahead' | 'turn'>> = {
 }
 
 function Result({ task }: { task: Task }) {
-  if (task.error) return <p className="font-bold text-error">{task.error.message}</p>
-  if (task.result) {
+  if (task.error) {
     return (
       <>
-        {task.is_mock && <p className="mb-2">This is mock data, not a real AI result.</p>}
-        <pre className="overflow-x-auto bg-ground p-4 text-base">
-          {JSON.stringify(task.result, null, 2)}
-        </pre>
+        <p className="text-lg font-bold text-error">{task.error.message}</p>
+        <Link to="/tasks/new" className="button-quiet mt-4">
+          Start a new task
+        </Link>
       </>
     )
   }
-  return task.is_mock ? (
-    <p>
-      No result. This is a mock task: the worker that runs tasks is not built yet, so it stays
-      queued.
-    </p>
-  ) : (
-    <p>{task.completed_at ? 'No result.' : 'No result yet.'}</p>
+  if (!task.result) {
+    if (task.completed_at) return <p>No result.</p>
+    return <p>{isWorking(task) ? 'The AI is working on it.' : 'No result yet.'}</p>
+  }
+  return (
+    <>
+      {task.is_mock && (
+        <p className="mb-4 border-2 border-dashed border-muted p-3 text-muted">
+          This is a pretend answer, because no real AI is connected yet.
+        </p>
+      )}
+      {isAnswer(task.result) ? (
+        <Answer {...task.result} />
+      ) : (
+        <pre className="overflow-x-auto bg-ground p-4 text-base">
+          {JSON.stringify(task.result, null, 2)}
+        </pre>
+      )}
+    </>
+  )
+}
+
+function isAnswer(result: object): result is TaskAnswer {
+  return 'answer' in result && 'sources' in result
+}
+
+function Answer({ answer, sources }: TaskAnswer) {
+  return (
+    <>
+      <p className="max-w-prose text-lg break-words whitespace-pre-wrap">{answer}</p>
+      {sources.length > 0 && (
+        <>
+          <h3 className="mt-6 mb-1.5 text-2xl">{sources.length === 1 ? 'Source' : 'Sources'}</h3>
+          <ul>
+            {sources.map((source) => (
+              <li key={source.document_id} className="border-t-2 border-ink py-2 break-all">
+                {source.filename}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </>
   )
 }
 

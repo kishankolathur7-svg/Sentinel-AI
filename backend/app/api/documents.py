@@ -5,9 +5,10 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, UploadFile
 
-from app.api.dependencies import Repos, TraceId, new_audit_event
+from app.api.dependencies import Reader, Repos, TraceId
 from app.api.middleware import file_too_large
 from app.auth.dependencies import User
+from app.core.audit import new_audit_event
 from app.core.errors import ApiError, not_found
 from app.schemas.common import utc_now
 from app.schemas.document import ContentType, Document
@@ -23,8 +24,10 @@ TYPES_BY_EXTENSION = {
 
 
 @router.post("", status_code=201)
-def upload_document(file: UploadFile, user: User, repos: Repos, trace_id: TraceId) -> Document:
-    """Upload one CSV, PDF or TXT file of up to 10 MB."""
+def upload_document(
+    file: UploadFile, user: User, repos: Repos, reader: Reader, trace_id: TraceId
+) -> Document:
+    """Upload one CSV, PDF or TXT file of up to 10 MB. The AI reads it after the answer."""
     filename = _clean_filename(file.filename or "")
     content = file.file.read(MAX_FILE_BYTES + 1)
     if len(content) > MAX_FILE_BYTES:
@@ -52,6 +55,7 @@ def upload_document(file: UploadFile, user: User, repos: Repos, trace_id: TraceI
             details={"sha256": document.sha256, "size_bytes": document.size_bytes},
         )
     )
+    reader.read(document, trace_id)
     return document
 
 
