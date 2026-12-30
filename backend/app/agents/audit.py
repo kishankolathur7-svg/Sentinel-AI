@@ -6,11 +6,10 @@ tokens and raw file contents are never persisted to audit logs.
 """
 
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from app.core.repositories import AuditRepository
-from app.schemas.audit import AuditEvent
-from app.schemas.common import utc_now
+from app.schemas.audit import AuditEvent, new_audit_event
 
 _REDACTED_KEYS = frozenset(
     {
@@ -66,17 +65,13 @@ class AgentAuditLogger:
         details: dict[str, Any] | None = None,
     ) -> AuditEvent:
         """Create, store, and optionally persist a redacted AuditEvent."""
-        event = AuditEvent(
-            id=uuid4(),
+        event = new_audit_event(
+            event_type,
             actor_id=actor_id,
             task_id=task_id,
             document_id=document_id,
-            event_type=event_type,
-            details=redact_details(details or {}),
             trace_id=trace_id,
-            created_at=utc_now(),
-            previous_hash=None,
-            event_hash=None,
+            details=redact_details(details or {}),
         )
         self.events.append(event)
         if self._repository is not None:
