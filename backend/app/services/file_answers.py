@@ -68,13 +68,21 @@ class FileAnswers:
             )
         return chunks
 
+    def _read(self, document: Document, trace_id: str) -> None:
+        """One bad file must not stop a question about all the others."""
+        try:
+            self._reader.read(document, trace_id).result()
+        except WorkError as exc:
+            if exc.retryable:  # the AI did not answer, so it would not answer the question either
+                raise
+
     def _wait_for_unread_documents(self, task: Task) -> None:
         after: ListPosition | None = None
         while True:
             found = self._repos.documents.list(task.owner_id, after=after, limit=100)
             for document in found:
                 if document.status == DocumentStatus.UNREAD:
-                    self._reader.read(document, task.trace_id).result()
+                    self._read(document, task.trace_id)
             if len(found) < 100:
                 break
             after = ListPosition(found[-1].created_at, found[-1].id)

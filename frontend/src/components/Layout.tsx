@@ -1,43 +1,22 @@
-import type { ReactNode } from 'react'
 import { Link, Navigate, Outlet, useLocation } from 'react-router'
 import { countBusy, useMyCounts } from '../hooks/useMyCounts'
 import { useSession } from '../hooks/useSession'
 import { canReadAuditLog, ROLES } from '../services/session'
 import type { MyCounts } from '../types/api'
+import { Icon, type IconName } from './Icon'
 import './Layout.css'
 import { Logo } from './Logo'
 
 interface Stop {
   to: string
   label: string
-  icon: ReactNode
+  icon: IconName
 }
 
-const DASHBOARD: Stop = {
-  to: '/dashboard',
-  label: 'Dashboard',
-  icon: <path d="M4 20V11M12 20V4M20 20v-6" />,
-}
-const AUDIT: Stop = {
-  to: '/audit',
-  label: 'Audit log',
-  icon: <path d="M6 3h12v18H6zM9.5 8.5h5M9.5 12.5h5M9.5 16.5h2.5" />,
-}
-const TASKS: Stop = {
-  to: '/tasks',
-  label: 'Tasks',
-  icon: <path d="M3.5 6.5l1.8 1.8L8.5 5M3.5 16.5l1.8 1.8 3.2-3.3M12.5 7H21M12.5 17H21" />,
-}
-const FILES: Stop = {
-  to: '/files',
-  label: 'Files',
-  icon: <path d="M3 19V5h6.5l2.5 3h9v11z" />,
-}
-const ANALYTICS: Stop = {
-  to: '/analytics',
-  label: 'Analytics',
-  icon: <path d="M3 16.5l5.5-6 4.5 4L21 6M15.5 6H21v5.5" />,
-}
+const DASHBOARD: Stop = { to: '/dashboard', label: 'Dashboard', icon: 'dashboard' }
+const AUDIT: Stop = { to: '/audit', label: 'Audit log', icon: 'audit' }
+const TASKS: Stop = { to: '/tasks', label: 'Tasks', icon: 'tasks' }
+const FILES: Stop = { to: '/files', label: 'Files', icon: 'files' }
 
 interface Group {
   id: string
@@ -45,7 +24,7 @@ interface Group {
   stops: Stop[]
 }
 
-const USER_MENU: Group[] = [{ id: 'work', title: 'Your work', stops: [TASKS, FILES, ANALYTICS] }]
+const USER_MENU: Group[] = [{ id: 'work', title: 'Your work', stops: [DASHBOARD, TASKS, FILES] }]
 const STAFF_MENU: Group[] = [
   { id: 'check', title: 'Check the website', stops: [DASHBOARD, AUDIT] },
   { id: 'work', title: 'Your work', stops: [TASKS, FILES] },
@@ -65,24 +44,6 @@ function getNote(to: string, counts: MyCounts | null): { text: string; act: bool
     if (failed > 0) return { text: `${failed} could not be read`, act: true }
   }
   return null
-}
-
-function Icon({ children }: { children: ReactNode }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      width="22"
-      height="22"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      {children}
-    </svg>
-  )
 }
 
 /** The frame around every page that needs a login. */
@@ -109,9 +70,7 @@ export function Layout() {
           <Logo />
         </Link>
         <Link to="/tasks/new" className="side-new" aria-current={markIf(isNewTask)}>
-          <Icon>
-            <path d="M12 5v14M5 12h14" />
-          </Icon>
+          <Icon name="plus" />
           New task
         </Link>
         <nav aria-label="Main">
@@ -127,7 +86,7 @@ export function Layout() {
                     <li key={to}>
                       <Link to={to} aria-current={markIf(pathname === to || isOneTask)}>
                         <span className={note?.act ? 'side-stop act' : 'side-stop'}>
-                          <Icon>{icon}</Icon>
+                          <Icon name={icon} />
                         </span>
                         <span className="min-w-0">
                           <span className="side-label">{label}</span>{' '}

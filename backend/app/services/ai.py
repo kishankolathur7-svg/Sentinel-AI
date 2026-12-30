@@ -64,9 +64,7 @@ class _Safe:
             return getattr(self._provider, method)(text)
         except Exception as exc:
             logger.error("The AI failed: %s: %s", type(exc).__name__, exc)
-            raise WorkError(
-                "AI_UNAVAILABLE", "The AI did not answer. Try again in a moment.", retryable=True
-            ) from exc
+            raise unavailable() from exc
 
 
 class _SafeEmbedder(_Safe):
@@ -77,6 +75,12 @@ class _SafeEmbedder(_Safe):
 class _SafeLLM(_Safe):
     def generate(self, prompt: str) -> LLMResponse:
         return self._call("generate", prompt)
+
+
+def unavailable() -> WorkError:
+    return WorkError(
+        "AI_UNAVAILABLE", "The AI did not answer. Try again in a moment.", retryable=True
+    )
 
 
 def interrupted() -> WorkError:

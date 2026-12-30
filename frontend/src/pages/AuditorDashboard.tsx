@@ -1,12 +1,14 @@
 import { useCallback, useState } from 'react'
 import { Link } from 'react-router'
 import { Bars } from '../components/Bars'
+import { Card, Donut, Numbers, Row } from '../components/Cards'
 import { ShortDateTime } from '../components/DateTime'
-import { Empty, ErrorMessage, Loading } from '../components/Feedback'
+import { ErrorMessage, Loading } from '../components/Feedback'
 import { Page } from '../components/Page'
 import { useLoad } from '../hooks/useLoad'
 import { api } from '../services/api'
 import { weekStart } from '../services/days'
+import { sum } from '../services/numbers'
 import { countReasons, explain } from '../services/problems'
 import type { AuditOverview, Problem, ProblemKind } from '../types/api'
 
@@ -27,90 +29,69 @@ export function AuditorDashboard() {
       {state.status === 'loading' && <Loading what="the dashboard" />}
       {state.status === 'error' && <ErrorMessage error={state.error} onRetry={reload} />}
       {state.status === 'ready' && (
-        <div className="space-y-14">
-          <Flow overview={state.data} />
-          <div className="grid grid-cols-1 items-start gap-x-14 gap-y-12 min-[69rem]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-            <LatestProblems />
-            <Reasons overview={state.data} />
-          </div>
+        <div className="cards">
+          <Overview overview={state.data} />
+          <LatestProblems />
         </div>
       )}
     </Page>
   )
 }
 
-const sum = (numbers: number[]) => numbers.reduce((total, number) => total + number, 0)
-
-/** From all requests to the answers that people saw. */
-function Flow({ overview }: { overview: AuditOverview }) {
+function Overview({ overview }: { overview: AuditOverview }) {
   const { tasks, failures } = overview
-  const blocked = sum(overview.blocked_requests.map((group) => group.count))
-  const passed = sum(Object.values(tasks))
+  const requestsStopped = sum(overview.blocked_requests.map((group) => group.count))
   const answersStopped = failures.OUTPUT_BLOCKED ?? 0
+  const stopped = requestsStopped + answersStopped
   const failed = (tasks.FAILED ?? 0) - answersStopped
   const shown = tasks.SUCCEEDED ?? 0
-  const answered = shown + answersStopped
-  const unfinished = passed - failed - answered
-  const lost = blocked + failed + answersStopped
-  const sent = blocked + passed
-
-  const stops: { name: string; count: number; lost: [number, string][] }[] = [
-    { name: 'Requests sent', count: sent, lost: [] },
-    {
-      name: 'Passed the first check',
-      count: passed,
-      lost: [[blocked, 'stopped before the AI saw them']],
-    },
-    {
-      name: 'Answered by the AI',
-      count: answered,
-      lost: [
-        [failed, 'failed'],
-        [unfinished, 'not finished yet'],
-      ],
-    },
-    {
-      name: 'Shown to the person',
-      count: shown,
-      lost: [[answersStopped, answersStopped === 1 ? 'answer stopped' : 'answers stopped']],
-    },
-  ]
-
+  const sent = requestsStopped + sum(Object.values(tasks))
+  const lost = stopped + failed
   return (
-    <section aria-labelledby="flow" className="bg-ink p-[clamp(1.5rem,3vw,2.5rem)] text-white">
-      <h2 id="flow">
-        The last 7 days: {sent.toLocaleString()} {sent === 1 ? 'request' : 'requests'},{' '}
-        {lost.toLocaleString()} did not get through
-      </h2>
-      <ol className="flow mt-8.5">
-        {stops.map((stop) => {
-          const branches = stop.lost.filter(([count]) => count > 0)
-          return (
-            <li key={stop.name}>
-              <strong className="number font-sign font-extrabold">
-                {stop.count.toLocaleString()}
-              </strong>
-              <span aria-hidden="true" className="stop" />
-              <span className="name text-[1.1875rem] font-bold">{stop.name}</span>
-              {branches.length > 0 && (
-                <span className="lost">
-                  <span>
-                    {branches.map(([count, text], index) => (
-                      <span key={text}>
-                        {index > 0 && ', '}
-                        <strong>{count.toLocaleString()}</strong> {text}
-                      </span>
-                    ))}
-                  </span>
-                </span>
-              )}
-            </li>
-          )
-        })}
-      </ol>
-    </section>
+    <>
+      <Numbers
+        items={[
+          { icon: 'tasks', count: sent, name: 'Requests in 7 days', text: 'From everyone' },
+          { icon: 'yes', count: shown, name: 'Answers shown', text: 'They passed every check' },
+          {
+            icon: 'attention',
+            count: stopped,
+            name: 'Stopped',
+            text: `${count(requestsStopped, 'request')}, ${count(answersStopped, 'answer')}`,
+          },
+          { icon: 'no', count: failed, name: 'Failed', text: 'The AI could not finish' },
+        ]}
+      />
+      <div className="cards wide-first">
+        <Card
+          title={lost === 0 ? 'Everything got through' : `Why ${lost.toLocaleString()} did not get through`}
+        >
+          {lost === 0 ? (
+            <p className="mt-4">Nothing was stopped or failed in the last 7 days.</p>
+          ) : (
+            <Bars label="Reasons, by how often they happened" rows={countReasons(overview)} />
+          )}
+        </Card>
+        <Card title="How requests ended">
+          <Donut
+            label="Requests by how they ended"
+            parts={[
+              { name: 'Shown', count: shown, color: 'var(--color-ink)' },
+              { name: 'Stopped', count: stopped, color: 'var(--color-grey)' },
+              { name: 'Failed', count: failed, color: 'var(--color-soft)' },
+              // Running, waiting or cancelled.
+              { name: 'No answer yet', count: sent - shown - lost, color: '#a2a3a6' },
+            ]}
+            empty="Nobody asked anything in the last 7 days."
+          />
+        </Card>
+      </div>
+    </>
   )
 }
+
+const count = (number: number, word: string) =>
+  `${number.toLocaleString()} ${word}${number === 1 ? '' : 's'}`
 
 const KINDS: Record<ProblemKind, string> = {
   request: 'Stopped requests',
@@ -121,9 +102,9 @@ const KINDS: Record<ProblemKind, string> = {
 function LatestProblems() {
   const [kind, setKind] = useState<ProblemKind | ''>('')
   return (
-    <section aria-labelledby="latest">
-      <div className="mb-4.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <h2 id="latest">Latest problems</h2>
+    <Card
+      title="Latest problems"
+      action={
         <div className="flex items-center gap-3">
           <label htmlFor="kind" className="font-semibold">
             Show
@@ -142,10 +123,11 @@ function LatestProblems() {
             ))}
           </select>
         </div>
-      </div>
+      }
+    >
       {/* The key starts a fresh list whenever the choice changes. */}
       <ProblemList key={kind} kind={kind || undefined} />
-    </section>
+    </Card>
   )
 }
 
@@ -158,10 +140,10 @@ function ProblemList({ kind }: { kind?: ProblemKind }) {
   if (state.status === 'loading') return <Loading what="the problems" />
   if (state.status === 'error') return <ErrorMessage error={state.error} onRetry={reload} />
   if (state.data.length === 0) {
-    return <Empty title="No problems">Nothing like this happened in the last 7 days.</Empty>
+    return <p className="mt-4">Nothing like this happened in the last 7 days.</p>
   }
   return (
-    <ul>
+    <ul className="mt-4.5">
       {state.data.map((problem) => (
         <ProblemRow key={problem.id} problem={problem} />
       ))}
@@ -178,38 +160,21 @@ const TITLES: Record<ProblemKind, string> = {
 function ProblemRow({ problem }: { problem: Problem }) {
   const id = `problem-${problem.id}`
   return (
-    <li className="grid items-center gap-x-5 gap-y-0.5 border-t-2 border-ink py-3 sm:grid-cols-[7rem_minmax(0,1fr)_auto]">
-      <span className="text-muted">
-        <ShortDateTime value={problem.created_at} />
-      </span>
-      <div className="min-w-0">
-        <strong className="block text-[1.1875rem] leading-tight">{TITLES[problem.kind]}</strong>
-        <span id={id} className="wrap-anywhere">
-          {explain(problem)}
-        </span>
-      </div>
-      <Link
-        // A stopped request never became a task, so its trace id is all there is.
-        to={`/audit?search=${encodeURIComponent(problem.task_id ?? problem.trace_id)}`}
-        aria-describedby={id}
-        className="inline-flex min-h-11 items-center justify-self-start font-bold"
-      >
-        See what happened
-      </Link>
-    </li>
-  )
-}
-
-function Reasons({ overview }: { overview: AuditOverview }) {
-  const reasons = countReasons(overview)
-  return (
-    <section aria-labelledby="why" className="bg-white p-[clamp(1.25rem,2.4vw,1.875rem)]">
-      <h2 id="why">Why</h2>
-      {reasons.length > 0 ? (
-        <Bars label="Reasons, by how often they happened" rows={reasons} />
-      ) : (
-        <p className="mt-4">Nothing was stopped or failed in the last 7 days.</p>
-      )}
-    </section>
+    <Row
+      mark={problem.kind === 'task' ? 'done' : 'stopped'}
+      when={<ShortDateTime value={problem.created_at} />}
+      title={TITLES[problem.kind]}
+      link={
+        <Link
+          // A stopped request never became a task, so its trace id is all there is.
+          to={`/audit?search=${encodeURIComponent(problem.task_id ?? problem.trace_id)}`}
+          aria-describedby={id}
+        >
+          See what happened
+        </Link>
+      }
+    >
+      <span id={id}>{explain(problem)}</span>
+    </Row>
   )
 }

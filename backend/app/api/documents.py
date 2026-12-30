@@ -71,13 +71,17 @@ def upload_document(
 def list_documents(
     user: User,
     repos: Repos,
+    status: DocumentStatus | None = None,
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> DocumentPage:
     """Your own files, newest first."""
     # Ask for one extra file to find out whether another page exists.
     found = repos.documents.list(
-        user.id, after=decode_cursor(cursor) if cursor else None, limit=limit + 1
+        user.id,
+        status=status,
+        after=decode_cursor(cursor) if cursor else None,
+        limit=limit + 1,
     )
     items = found[:limit]
     next_cursor = None

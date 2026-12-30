@@ -95,7 +95,7 @@ test('a password link lets you choose a new password and logs you in', async () 
     [service, null],
   ])
   await userEvent.click(screen.getByRole('button', { name: 'Save and log in' }))
-  expect(await screen.findByRole('heading', { level: 1, name: 'Your tasks' })).toBeVisible()
+  expect(await screen.findByRole('heading', { level: 1, name: 'Your dashboard' })).toBeVisible()
   expect(save).toHaveBeenCalledWith(service, 'another password')
 })
 
@@ -112,5 +112,5 @@ test('an old password link offers a new one', async () => {
 test('people who are logged in do not see the sign up page', async () => {
   session.set(priya)
   open('/signup')
-  expect(await screen.findByRole('heading', { level: 1, name: 'Your tasks' })).toBeVisible()
+  expect(await screen.findByRole('heading', { level: 1, name: 'Your dashboard' })).toBeVisible()
 })

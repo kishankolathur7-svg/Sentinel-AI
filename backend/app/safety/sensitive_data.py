@@ -6,7 +6,8 @@ from .schemas import RiskLevel, SafetyResult
 
 SENSITIVE_PATTERNS = {
     "email": (
-        r"\b[A-Za-z0-9._%+-]+@"
+        # At most 64, as in real addresses. Without a limit, a long text takes hours.
+        r"\b[A-Za-z0-9._%+-]{1,64}@"
         r"[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"
     ),
     "phone_number": (

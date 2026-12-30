@@ -1,14 +1,25 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi, type MockInstance } from 'vitest'
 import { App } from '../App'
 import { api, ApiError } from '../services/api'
 import { session } from '../services/session'
-import type { AdminOverview, AuditOverview, Person, Problem, Role } from '../types/api'
+import type {
+  AdminOverview,
+  AuditOverview,
+  Document,
+  MyCounts,
+  Person,
+  Problem,
+  Role,
+  Task,
+} from '../types/api'
 
 const OVERVIEW: AdminOverview = {
   people: 2,
+  logged_in_today: 1,
+  latest_logins: [{ id: '1', name: 'Priya', last_login_at: new Date().toISOString() }],
   tasks_per_day: [0, 4, 0, 0, 0, 0, 2],
   documents: { READY: 5, FAILED: 1 },
   waiting: [],
@@ -76,39 +87,169 @@ function openAs(role: Role, path = '/') {
   )
 }
 
-test('normal users have no dashboard', async () => {
-  vi.spyOn(api, 'listTasks').mockResolvedValue({ items: [], next_cursor: null })
-  openAs('user', '/dashboard')
-  expect(await screen.findByRole('heading', { name: 'Your tasks' })).toBeVisible()
-  expect(screen.queryByRole('link', { name: 'Dashboard' })).toBeNull()
+const itemsIn = (card: string) =>
+  within(screen.getByRole('region', { name: card }))
+    .getAllByRole('listitem')
+    .map((item) => item.textContent)
+
+const numbers = () =>
+  within(screen.getByRole('list', { name: 'The most important numbers' }))
+    .getAllByRole('listitem')
+    .map((item) => item.textContent)
+
+const TASK: Task = {
+  id: 't1',
+  owner_id: 'me',
+  document_id: null,
+  request: 'Which clients pay late?',
+  status: 'SUCCEEDED',
+  intent: null,
+  result: { answer: 'None', model: 'm', sources: [{ document_id: 'd', filename: 'a', score: 1 }] },
+  error: null,
+  is_mock: false,
+  trace_id: 'trace',
+  created_at: new Date().toISOString(),
+  updated_at: new Date().toISOString(),
+  completed_at: null,
+}
+const FAILED_TASK: Task = {
+  ...TASK,
+  id: 't2',
+  request: 'Open the payroll file',
+  status: 'FAILED',
+  result: null,
+  error: { code: 'OUTPUT_BLOCKED', message: 'Stopped.', trace_id: 't', retryable: false },
+}
+const WAITING: Task = {
+  ...TASK,
+  id: 't3',
+  request: 'Email the total',
+  status: 'WAITING_APPROVAL',
+  result: null,
+}
+const BAD_FILE: Document = {
+  id: 'd1',
+  owner_id: 'me',
+  filename: 'scan.pdf',
+  content_type: 'application/pdf',
+  size_bytes: 1,
+  sha256: '',
+  status: 'FAILED',
+  error: { code: 'FILE_BLOCKED', message: 'Stopped.', trace_id: 't', retryable: false },
+  created_at: new Date().toISOString(),
+}
+
+function mockMine(counts: MyCounts, tasks: Task[], waiting: Task[] = [], files: Document[] = []) {
+  vi.spyOn(api, 'getMyWeek').mockResolvedValue({ tasks_per_day: [1, 3, 2, 0, 1, 4, 3] })
+  vi.spyOn(api, 'listTasks').mockImplementation(({ status } = {}) =>
+    Promise.resolve({ items: status ? waiting : tasks, next_cursor: null }),
+  )
+  vi.spyOn(api, 'listDocuments').mockResolvedValue({ items: files, next_cursor: null })
+  return vi.spyOn(api, 'getMyCounts').mockResolvedValue(counts)
+}
+
+test('users see what needs them and what the AI did', async () => {
+  mockMine(
+    { tasks: { WAITING_APPROVAL: 1, SUCCEEDED: 9, FAILED: 1 }, documents: { READY: 5, FAILED: 4 } },
+    [WAITING, TASK, FAILED_TASK],
+    [WAITING],
+    [BAD_FILE],
+  )
+  openAs('user')
+  await screen.findByRole('heading', { name: 'To do' })
+  expect(numbers()).toEqual([
+    '5To doLook at these first',
+    '0RunningThe AI has nothing to do',
+    '14Tasks in 7 days3 of them today',
+    '9Files5 the AI can use',
+  ])
+  expect(itemsIn('To do')).toEqual([
+    'Email the totalThe AI needs your yes or no.Decide',
+    'The AI cannot use scan.pdfThe file has a password or a private number in it.See the file',
+  ])
+  expect(screen.getByText('And 3 more.')).toBeVisible()
+  const latest = itemsIn('Latest tasks')
+  expect(latest[0]).toMatch(/Email the totalWaiting for youDecide$/)
+  expect(latest[1]).toMatch(/Which clients pay late\?Finished, 1 file usedRead the answer$/)
+  expect(latest[2]).toMatch(/Open the payroll fileStopped by a safety checkSee why$/)
+  for (const link of screen.getAllByRole('link', { name: 'Decide: Email the total' })) {
+    expect(link).toHaveAttribute('href', '/tasks/t3')
+  }
   expect(getAdmin).not.toHaveBeenCalled()
   expect(getAudit).not.toHaveBeenCalled()
+})
+
+test('a new user sees where to start', async () => {
+  mockMine({ tasks: {}, documents: {} }, [])
+  openAs('user')
+  expect(await screen.findByText('Nothing needs you right now.')).toBeVisible()
+  expect(screen.getByRole('link', { name: 'Create your first task' })).toBeVisible()
+  expect(numbers()[0]).toBe('0To doNothing needs you')
+})
+
+test('the dashboard changes by itself while the AI works', async () => {
+  vi.useFakeTimers()
+  try {
+    mockMine({ tasks: { RUNNING: 1 }, documents: {} }, [{ ...TASK, status: 'RUNNING' }])
+    openAs('user')
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(numbers()[1]).toBe('1RunningThe AI is working')
+    mockMine({ tasks: { SUCCEEDED: 1 }, documents: {} }, [TASK])
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    expect(numbers()[1]).toBe('0RunningThe AI has nothing to do')
+    const calls = vi.mocked(api.getMyWeek).mock.calls.length
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(api.getMyWeek).toHaveBeenCalledTimes(calls)
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 test('admins start on their own dashboard', async () => {
   openAs('admin')
   expect(screen.getByRole('heading', { name: 'Admin dashboard' })).toBeVisible()
-  expect(await screen.findByRole('heading', { name: '2 people' })).toBeVisible()
-  expect(
-    screen.getByRole('heading', { name: '1 thing to do before real people use it' }),
-  ).toBeVisible()
-  expect(screen.getByText('Not connected. Answers are pretend.').closest('li')).toHaveClass('to-do')
-  expect(screen.getByText('Connected').closest('li')).not.toHaveClass('to-do')
-  expect(screen.getByRole('heading', { name: '6 tasks in the last 7 days' })).toBeVisible()
+  expect(await screen.findByRole('heading', { name: 'People' })).toBeVisible()
+  expect(numbers()).toEqual([
+    '1To doBefore real people use it',
+    '2People1 logged in today',
+    '6Tasks in 7 days2 of them today',
+    '6Files1 could not be read',
+  ])
+  expect(itemsIn('To do')).toEqual(['Connect a real AIAnswers are pretend until then.'])
+  expect(itemsIn('Last logins')[0]).toMatch(/^PPriyaToday/)
   const days = within(screen.getByRole('list', { name: 'Tasks each day' })).getAllByRole('listitem')
   expect(days).toHaveLength(7)
   expect(days[6]).toHaveTextContent('2Today')
-  expect(screen.getByRole('heading', { name: '6 files' })).toBeVisible()
-  expect(screen.getByText('Could not be read').closest('li')).toHaveTextContent('1')
+  expect(itemsIn('Files')).toEqual(['Ready5', 'Not readable1'])
   expect(getAudit).not.toHaveBeenCalled()
 })
 
 test('says when everything is set up', async () => {
   getAdmin.mockResolvedValue({ ...OVERVIEW, system: { ...OVERVIEW.system, ai_model: 'qwen3:4b' } })
   openAs('admin')
-  expect(
-    await screen.findByRole('heading', { name: 'Everything is ready for real people' }),
-  ).toBeVisible()
+  expect(await screen.findByText('Everything is ready for real people.')).toBeVisible()
+  expect(numbers()[0]).toBe('0To doReady for real people')
+})
+
+test('lists everything that is not set up', async () => {
+  getAdmin.mockResolvedValue({
+    ...OVERVIEW,
+    system: { storage: 'memory', ai_model: null, dev_login_enabled: true },
+  })
+  openAs('admin')
+  await screen.findByRole('heading', { name: 'To do' })
+  expect(itemsIn('To do')).toEqual([
+    'Connect the databaseEverything is lost after a restart.',
+    'Connect a real AIAnswers are pretend until then.',
+    'Switch off the test loginsAnyone could log in with them.',
+  ])
+})
+
+test('the button on top jumps to the form for a role', async () => {
+  openAs('admin')
+  const field = await screen.findByLabelText('Email')
+  await userEvent.click(screen.getByRole('button', { name: 'Give someone a role' }))
+  expect(field).toHaveFocus()
 })
 
 test('a role is only saved after a second click', async () => {
@@ -180,7 +321,7 @@ test('adds more people below the first ones', async () => {
   openAs('admin')
   await userEvent.click(await screen.findByRole('button', { name: 'Show more people' }))
   expect(await screen.findByText('Bob')).toBeVisible()
-  expect(screen.getByText('Priya')).toBeVisible()
+  expect(screen.getByText('Admin (you)')).toBeVisible()
   const [first, second] = listPeople.mock.calls
   expect(second[0]).toEqual({ from: first[0].from, cursor: 'next' })
 })
@@ -190,24 +331,26 @@ test('a failed dashboard can be loaded again', async () => {
   openAs('admin')
   expect(await screen.findByText('It broke.')).toBeVisible()
   await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
-  expect(await screen.findByText('Priya')).toBeVisible()
+  expect(await screen.findByText('Admin (you)')).toBeVisible()
 })
 
 test('auditors see where requests stopped, but no accounts', async () => {
   openAs('auditor')
   expect(screen.getByRole('heading', { name: 'Auditor dashboard' })).toBeVisible()
-  const flow = await screen.findByRole('region', {
-    name: 'The last 7 days: 49 requests, 10 did not get through',
-  })
-  const stops = within(flow).getAllByRole('listitem')
-  expect(stops.map((stop) => stop.textContent)).toEqual([
-    '49Requests sent',
-    '44Passed the first check5 stopped before the AI saw them',
-    '40Answered by the AI3 failed, 1 not finished yet',
-    '38Shown to the person2 answers stopped',
+  await screen.findByRole('heading', { name: 'Why 10 did not get through' })
+  expect(numbers()).toEqual([
+    '49Requests in 7 daysFrom everyone',
+    '38Answers shownThey passed every check',
+    '7Stopped5 requests, 2 answers',
+    '3FailedThe AI could not finish',
   ])
-  const why = within(screen.getByRole('region', { name: 'Why' })).getAllByRole('listitem')
-  expect(why.map((reason) => reason.textContent)).toEqual([
+  expect(itemsIn('How requests ended')).toEqual([
+    'Shown38',
+    'Stopped7',
+    'Failed3',
+    'No answer yet1',
+  ])
+  expect(itemsIn('Why 10 did not get through')).toEqual([
     'Private details in a request3',
     'The AI did not answer3',
     'Text that tells the AI to ignore its rules2',
@@ -215,6 +358,13 @@ test('auditors see where requests stopped, but no accounts', async () => {
   ])
   expect(getAdmin).not.toHaveBeenCalled()
   expect(listPeople).not.toHaveBeenCalled()
+})
+
+test('says when nothing was stopped', async () => {
+  getAudit.mockResolvedValue({ blocked_requests: [], tasks: {}, failures: {} })
+  openAs('auditor')
+  expect(await screen.findByRole('heading', { name: 'Everything got through' })).toBeVisible()
+  expect(screen.getByText('Nobody asked anything in the last 7 days.')).toBeVisible()
 })
 
 test('explains each kind of problem', async () => {
@@ -242,7 +392,7 @@ test('shows one kind of problem, and says when there is none', async () => {
   await screen.findByText('Bob wrote a card number.')
   listProblems.mockResolvedValue([])
   await userEvent.selectOptions(screen.getByLabelText('Show'), 'Failed tasks')
-  expect(await screen.findByText('No problems')).toBeVisible()
+  expect(await screen.findByText('Nothing like this happened in the last 7 days.')).toBeVisible()
   expect(listProblems.mock.lastCall?.[0]).toMatchObject({ kind: 'task', limit: 6 })
 })
 

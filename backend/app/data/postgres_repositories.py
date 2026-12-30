@@ -35,7 +35,7 @@ from app.core.repositories import (
 )
 from app.database.tables import admins, audit_events, auditors, chunks, documents, tasks, users
 from app.rag.contracts import ChunkRecord, StoredChunk
-from app.schemas.admin import Person, WaitingRole
+from app.schemas.admin import LatestLogin, Person, WaitingRole
 from app.schemas.audit import AuditEvent, BlockedRequests, Problem, ProblemKind
 from app.schemas.document import Document, DocumentStatus
 from app.schemas.error import ErrorDetail
@@ -80,8 +80,17 @@ class PostgresDocumentRepository:
             row = db.execute(query).mappings().one_or_none()
         return Document(**row) if row else None
 
-    def list(self, owner_id: UUID, *, after: ListPosition | None, limit: int) -> list[Document]:
+    def list(
+        self,
+        owner_id: UUID,
+        *,
+        status: DocumentStatus | None = None,
+        after: ListPosition | None,
+        limit: int,
+    ) -> list[Document]:
         query = select(documents).where(documents.c.owner_id == owner_id)
+        if status is not None:
+            query = query.where(documents.c.status == status)
         if after is not None:
             query = query.where(_is_after(documents, after))
         query = query.order_by(documents.c.created_at.desc(), documents.c.id.desc()).limit(limit)
@@ -209,11 +218,15 @@ class PostgresTaskRepository:
         with self._engine.connect() as db:
             return [Task(**row) for row in db.execute(query).mappings()]
 
-    def count_per_day(self, start: datetime, *, days: int) -> list[int]:
+    def count_per_day(
+        self, start: datetime, *, days: int, owner_id: UUID | None = None
+    ) -> list[int]:
         day = func.floor(extract("epoch", tasks.c.created_at - start) / 86_400)
         end = start + timedelta(days=days)
-        made = tasks.c.created_at
-        found = {int(day): n for day, n in _count_by(self._engine, day, made >= start, made < end)}
+        only = [tasks.c.created_at >= start, tasks.c.created_at < end]
+        if owner_id is not None:
+            only.append(tasks.c.owner_id == owner_id)
+        found = {int(day): n for day, n in _count_by(self._engine, day, *only)}
         return [found.get(number, 0) for number in range(days)]
 
     def count_own_by_status(self, owner_id: UUID) -> dict[TaskStatus, int]:
@@ -363,6 +376,21 @@ class PostgresPeopleRepository:
     def count(self) -> int:
         with self._engine.connect() as db:
             return db.scalar(select(func.count()).select_from(users))
+
+    def count_logins(self, since: datetime) -> int:
+        with self._engine.connect() as db:
+            return db.scalar(select(func.count()).where(users.c.last_login_at >= since))
+
+    def latest_logins(self, limit: int) -> list[LatestLogin]:
+        name = func.coalesce(users.c.name, users.c.email, "No name").label("name")
+        query = (
+            select(users.c.id, name, users.c.last_login_at)
+            .where(users.c.last_login_at.is_not(None))
+            .order_by(users.c.last_login_at.desc(), users.c.id)
+            .limit(limit)
+        )
+        with self._engine.connect() as db:
+            return [LatestLogin(**row) for row in db.execute(query).mappings()]
 
     def list(
         self, *, reader_id: UUID, tasks_since: datetime, after: ListPosition | None, limit: int
