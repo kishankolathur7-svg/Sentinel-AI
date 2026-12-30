@@ -71,7 +71,14 @@ def test_data_is_still_there_after_a_restart(
     assert after.get(f"documents/{document['id']}", headers=headers("alice")).json() == document
     assert after.get(f"tasks/{task['id']}", headers=headers("alice")).json() == task
     events = after.get("audit/events", headers=headers("auditor")).json()["items"]
-    assert {"document.processed", "task.succeeded"} < {event["event_type"] for event in events}
+    assert {event["event_type"] for event in events} == {
+        "document.uploaded",
+        "document.processed",
+        "task.created",
+        "safety.input_passed",
+        "task.started",
+        "task.succeeded",
+    }
     chunks = restarted.state.repositories.chunks.list(
         UUID(task["owner_id"]), "mock", document_id=UUID(document["id"])
     )
@@ -103,6 +110,35 @@ def test_identical_calls_at_the_same_moment_create_one_task(engine):
     assert [was_created for _, was_created in results].count(True) == 1
 
 
+def test_a_task_is_never_saved_without_its_audit_events(app, engine):
+    repository, owner_id = PostgresTaskRepository(engine), uuid4()
+    audit = app.state.repositories.audit
+
+    def event(event_type, task):
+        return new_audit_event(event_type, actor_id=None, trace_id="t", task_id=task.id, details={})
+
+    task = make_task(owner_id)
+    created = event("task.created", task)
+    with pytest.raises(DBAPIError):  # the same event twice cannot be saved
+        repository.create(task, "key", events=[created, created])
+    assert repository.get(task.id, owner_id) is None
+    assert audit.list_for_task(task.id) == []
+
+    assert repository.create(task, "key", events=[created]) == (task, True)
+    assert repository.create(make_task(owner_id), "key", events=[created]) == (task, False)
+    running = task.model_copy(update={"status": TaskStatus.RUNNING})
+    with pytest.raises(DBAPIError):
+        repository.update(running, only_if=TaskStatus.QUEUED, events=[created])
+    assert repository.get(task.id, owner_id) == task
+
+    started = event("task.started", task)
+    assert not repository.update(running, only_if=TaskStatus.FAILED, events=[started])
+    assert audit.list_for_task(task.id) == [created]
+    assert repository.update(running, only_if=TaskStatus.QUEUED, events=[started])
+    assert repository.get(task.id, owner_id) == running
+    assert len(audit.list_for_task(task.id)) == 2
+
+
 @pytest.mark.parametrize(
     "change",
     [
@@ -129,9 +165,10 @@ def test_events_of_one_task_are_oldest_first(app, alice, create_task, finished):
     audit.add(
         new_audit_event("task.checked", actor_id=None, trace_id="t", task_id=task_id, details={})
     )
-    events = audit.list_for_task(task_id)
-    assert [event.event_type for event in events] == [
-        "task.created",
+    events = [event.event_type for event in audit.list_for_task(task_id)]
+    # Saved together, so they can have the same time and any order.
+    assert set(events[:2]) == {"task.created", "safety.input_passed"}
+    assert events[2:] == [
         "task.started",
         "task.failed",
         "task.checked",

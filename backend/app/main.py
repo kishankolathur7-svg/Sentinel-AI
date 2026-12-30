@@ -28,6 +28,7 @@ from app.data.postgres_repositories import (
     PostgresTaskRepository,
 )
 from app.database.engine import make_engine
+from app.evaluation.output_evaluator import SentinelOutputEvaluator
 from app.schemas.error import ErrorResponse
 from app.services.ai import make_ai
 from app.services.document_reader import DocumentReader
@@ -71,18 +72,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             files=files,
         )
     else:
+        audit_events = InMemoryAuditRepository()
         app.state.repositories = Repositories(
             documents=InMemoryDocumentRepository(),
-            tasks=InMemoryTaskRepository(),
+            tasks=InMemoryTaskRepository(audit_events),
             chunks=InMemoryChunkRepository(),
-            audit=InMemoryAuditRepository(),
+            audit=audit_events,
             files=files,
         )
 
     repositories = app.state.repositories
     app.state.ai = ai = make_ai(settings)
     app.state.document_reader = reader = DocumentReader(repositories, ai)
-    app.state.task_runner = TaskRunner(repositories, FileAnswers(repositories, ai, reader))
+    app.state.task_runner = TaskRunner(
+        repositories, FileAnswers(repositories, ai, reader), SentinelOutputEvaluator()
+    )
 
     # The last one added runs first.
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=MAX_BODY_BYTES)

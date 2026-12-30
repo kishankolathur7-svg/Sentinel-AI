@@ -72,6 +72,8 @@ def blank_pdf():
 def events(app, task):
     stop_background_work(app)  # so that the last event is saved
     found = app.state.repositories.audit.list_for_task(UUID(task["id"]))
+    # The first two are saved together, so they can have the same time and any order.
+    found[:2] = sorted(found[:2], key=lambda event: event.event_type)
     return [(event.event_type, event.actor_id is None) for event in found]
 
 
@@ -94,6 +96,7 @@ def test_a_task_is_answered_from_its_file(
     [source] = task["result"]["sources"]
     assert (source["document_id"], source["filename"]) == (document["id"], name)
     assert events(app, task) == [
+        ("safety.input_passed", False),
         ("task.created", False),
         ("task.started", True),
         ("task.succeeded", True),
@@ -147,7 +150,6 @@ def test_a_task_uses_only_the_file_it_was_given(ai, alice, upload, create_task, 
         ("broken.pdf", b"%PDF-1.7 broken", "FILE_UNREADABLE"),
         ("locked.pdf", locked_pdf(), "FILE_UNREADABLE"),
         ("old.txt", "caf\u00e9".encode("latin-1"), "FILE_UNREADABLE"),
-        ("old.csv", "caf\u00e9,1".encode("latin-1"), "FILE_UNREADABLE"),
     ],
 )
 def test_a_file_that_cannot_be_read_says_why(
@@ -161,6 +163,56 @@ def test_a_file_that_cannot_be_read_says_why(
     assert task["error"]["trace_id"] == task["trace_id"]
     assert task["result"] is None
     assert events(app, task)[-1] == ("task.failed", True)
+
+
+def test_a_csv_from_an_old_program_can_be_read(ai, alice, upload, create_task, finished):
+    document = upload(alice, "old.csv", "shop,sales\ncaf\u00e9,1\n".encode("latin-1")).json()
+    task = finished(alice, create_task(alice, document_id=document["id"], request="sales"))
+    assert "caf\u00e9" in task["result"]["answer"]
+
+
+def test_an_answer_with_private_data_is_not_shown(
+    app, client, ai, login, alice, upload, create_task, finished
+):
+    document = upload(alice, "sales.txt", b"Ask priya@example.com about sales").json()
+    task = finished(alice, create_task(alice, document_id=document["id"], request="Sales?"))
+    assert (task["status"], task["result"]) == ("FAILED", None)
+    assert (task["error"]["code"], task["error"]["retryable"]) == ("OUTPUT_BLOCKED", False)
+    assert "email" not in str(task)  # which rule matched is only for auditors
+
+    stop_background_work(app)  # so that the last event is saved
+    answer = client.get("audit/events", headers=login("auditor"), params={"task_id": task["id"]})
+    events = {event["event_type"]: event for event in answer.json()["items"]}
+    assert set(events) == {
+        "task.created",
+        "safety.input_passed",
+        "task.started",
+        "safety.output_blocked",
+        "task.failed",
+    }
+    blocked = events["safety.output_blocked"]
+    assert blocked["details"] == {"violations": ["output_sensitive_email"]}
+    assert blocked["actor_id"] is None
+    assert "priya" not in answer.text
+
+
+def test_ids_scores_and_file_names_are_not_taken_for_private_data(
+    ai, alice, upload, create_task, finished
+):
+    document = upload(alice, "9876543210.txt", b"The sales start after the holiday").json()
+    task = finished(alice, create_task(alice, document_id=document["id"], request="sales"))
+    assert task["status"] == "SUCCEEDED", task["error"]
+    [source] = task["result"]["sources"]
+    assert source["filename"] == "9876543210.txt"
+    assert len(str(source["score"])) > 15  # as long as a credit card number
+
+
+def test_nothing_is_shown_when_the_safety_check_itself_fails(
+    app, alice, upload, create_task, finished
+):
+    app.state.task_runner._evaluator.evaluate = lambda task, output: 1 / 0
+    task = finished(alice, create_task(alice, document_id=upload(alice).json()["id"]))
+    assert (task["error"]["code"], task["result"]) == ("INTERNAL_ERROR", None)
 
 
 def test_a_broken_ai_can_be_tried_again(ai, alice, upload, create_task, finished):

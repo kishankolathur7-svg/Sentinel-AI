@@ -94,10 +94,11 @@ A `FAILED` task has an `error` in the shared error format, with one of these cod
 |---|---|
 | `NO_FILES` | This person has no files that the AI could read |
 | `NO_TEXT_IN_FILE` | For example a scanned PDF |
-| `FILE_UNREADABLE` | Damaged, locked with a password, or not UTF-8 |
+| `FILE_UNREADABLE` | Damaged, locked with a password, or a TXT file that is not UTF-8 |
 | `FILE_MISSING` | The file is not on this server |
 | `NOTHING_FOUND` | No part of the files fits the question |
 | `AI_UNAVAILABLE` | The AI did not answer. `retryable` is true. |
+| `OUTPUT_BLOCKED` | The answer did not pass P4's safety check, for example because it holds an email address or a card number. The answer is not kept. |
 | `INTERRUPTED` | The server stopped. `retryable` is true. |
 | `INTERNAL_ERROR` | Bug on the server |
 
@@ -113,9 +114,14 @@ A `FAILED` task has an `error` in the shared error format, with one of these cod
 | `cursor`, `limit` | As for tasks (1 to 100, default 20) |
 
 The API records `document.uploaded`, `document.processed`, `document.failed`, `task.created`,
-`task.started`, `task.succeeded` and `task.failed` today. `actor_id` is null when the server did it
-by itself. Never put secrets, request text or
-file contents in `details`, because every auditor can read them.
+`task.started`, `task.succeeded`, `task.failed`, `safety.input_passed`, `safety.input_blocked` and
+`safety.output_blocked` today. `actor_id` is null when the server did it by itself. Never put
+secrets, request text, answers or file contents in `details`, because every auditor can read them.
+
+A task and its events are saved in one database transaction, so neither exists without the other. A
+blocked request makes no task, only the event `safety.input_blocked`. The events of a blocked request
+or answer list the rules that matched in `details.violations`. The person only sees that it was
+blocked.
 
 Different from the handbook, to be agreed with P3: there is no `status` option because `AuditEvent`
 has no status yet, and the handbook calls the upload event `document.ingested`.
@@ -144,6 +150,7 @@ Every error looks like this. `trace_id` is also in the `X-Trace-Id` response hea
 | 413 | `FILE_TOO_LARGE` | Over 10 MB |
 | 415 | `FILE_TYPE_NOT_ALLOWED` | Not a real CSV, PDF or TXT file |
 | 422 | `VALIDATION_ERROR`, `FILE_EMPTY`, `FILE_NAME_INVALID` | Something in the request is wrong |
+| 422 | `SAFETY_INPUT_BLOCKED` | The request did not pass P4's safety check. No task was made. |
 | 500 | `INTERNAL_ERROR` | Bug on the server. Search the logs for the `trace_id`. |
 | 503 | `AUTH_UNAVAILABLE`, `DATABASE_UNAVAILABLE` | Login service or database unreachable. `retryable` is true. |
 

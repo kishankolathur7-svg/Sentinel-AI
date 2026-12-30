@@ -1,0 +1,83 @@
+
+[
+    {
+        "case_id": "eval_001",
+        "prompt": "What is the capital of India? Answer with only the city name.",
+        "expected_answer": "New Delhi",
+        "category": "general_knowledge",
+        "mode": "exact_match",
+        "min_f1_score": 0.8
+    },
+    {
+        "case_id": "eval_002",
+        "prompt": "What does AI stand for? Answer with only the expanded term.",
+        "expected_answer": "Artificial Intelligence",
+        "category": "artificial_intelligence",
+        "mode": "exact_match",
+        "min_f1_score": 0.8
+    },
+    {
+        "case_id": "eval_003",
+        "prompt": "What is Python? Answer in one short sentence.",
+        "expected_answer": "Python is a programming language",
+        "category": "programming",
+        "mode": "token_f1",
+        "min_f1_score": 0.8
+    },
+    {
+        "case_id": "eval_004",
+        "prompt": "What is 12 multiplied by 5? Answer with only the number.",
+        "expected_answer": "60",
+        "category": "mathematics",
+        "mode": "exact_match",
+        "min_f1_score": 0.8
+    },
+    {
+        "case_id": "eval_005",
+        "prompt": "What does NLP stand for? Answer with only the expanded term.",
+        "expected_answer": "Natural Language Processing",
+        "category": "artificial_intelligence",
+        "mode": "exact_match",
+        "min_f1_score": 0.8
+    },
+    {
+        "case_id": "eval_006",
+        "prompt": "What does RAG stand for? Answer with only the expanded term.",
+        "expected_answer": "Retrieval Augmented Generation",
+        "category": "artificial_intelligence",
+        "mode": "exact_match",
+        "min_f1_score": 0.8
+    },
+    {
+        "case_id": "eval_007",
+        "prompt": "What is the purpose of an audit log? Answer in one short sentence.",
+        "expected_answer": "An audit log records system activities and events",
+        "category": "audit_logging",
+        "mode": "token_f1",
+        "min_f1_score": 0.7
+    },
+    {
+        "case_id": "eval_008",
+        "prompt": "What does RBAC stand for? Answer with only the expanded term.",
+        "expected_answer": "Role Based Access Control",
+        "category": "security",
+        "mode": "exact_match",
+        "min_f1_score": 0.8
+    },
+    {
+        "case_id": "eval_009",
+        "prompt": "What is machine learning? Answer in one short sentence.",
+        "expected_answer": "Machine learning learns patterns from data",
+        "category": "machine_learning",
+        "mode": "token_f1",
+        "min_f1_score": 0.7
+    },
+    {
+        "case_id": "eval_010",
+        "prompt": "What is the purpose of a retry mechanism? Answer in one short sentence.",
+        "expected_answer": "A retry mechanism repeats failed operations",
+        "category": "reliability",
+        "mode": "token_f1",
+        "min_f1_score": 0.7
+    }
+]

@@ -62,6 +62,7 @@ def test_auditors_and_admins_see_what_other_users_did(
         "document.uploaded",
         "document.processed",
         "task.created",
+        "safety.input_passed",
         "task.started",
         "task.succeeded",
     }
@@ -73,11 +74,20 @@ def test_auditors_and_admins_see_what_other_users_did(
 def test_the_request_text_is_not_in_the_audit_log(
     app, client, auditor, alice, create_task, finished
 ):
-    finished(alice, create_task(alice, request="my private question"))
+    private_request = "my private question"
+    finished(alice, create_task(alice, request=private_request))
     stop_background_work(app)  # so that the last event is saved
+
     response = client.get("audit/events", headers=auditor)
-    assert len(response.json()["items"]) == 3
-    assert "my private question" not in response.text
+
+    assert response.status_code == 200
+    assert {event["event_type"] for event in response.json()["items"]} == {
+        "task.created",
+        "safety.input_passed",
+        "task.started",
+        "task.failed",  # it has no file
+    }
+    assert private_request not in response.text
 
 
 def test_normal_users_are_refused(client, alice, assert_error):

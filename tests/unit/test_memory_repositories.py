@@ -1,7 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
-from app.core.memory_repositories import InMemoryTaskRepository
+from app.core.memory_repositories import InMemoryAuditRepository, InMemoryTaskRepository
 from app.core.repositories import ListPosition
 from app.schemas.common import utc_now
 from app.schemas.task import Task, TaskStatus
@@ -27,7 +27,7 @@ def make_task(owner_id, created_at=None):
 
 
 def test_identical_calls_at_the_same_moment_create_one_task():
-    repository, owner_id = InMemoryTaskRepository(), uuid4()
+    repository, owner_id = InMemoryTaskRepository(InMemoryAuditRepository()), uuid4()
     with ThreadPoolExecutor(max_workers=20) as pool:
         results = list(
             pool.map(lambda _: repository.create(make_task(owner_id), "key"), range(200))
@@ -37,7 +37,11 @@ def test_identical_calls_at_the_same_moment_create_one_task():
 
 
 def test_paging_works_when_tasks_have_the_same_time():
-    repository, owner_id, now = InMemoryTaskRepository(), uuid4(), utc_now()
+    repository, owner_id, now = (
+        InMemoryTaskRepository(InMemoryAuditRepository()),
+        uuid4(),
+        utc_now(),
+    )
     ids = {repository.create(make_task(owner_id, now), str(i))[0].id for i in range(4)}
     first = repository.list(owner_id, status=None, after=None, limit=2)
     after = ListPosition(first[-1].created_at, first[-1].id)

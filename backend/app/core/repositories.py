@@ -6,6 +6,7 @@ PostgreSQL versions can replace them in `create_app()` without changing any rout
 
 from __future__ import annotations  # because a method called `list` hides the type `list`
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import NamedTuple, Protocol
@@ -37,8 +38,12 @@ class DocumentRepository(Protocol):
 
 
 class TaskRepository(Protocol):
-    def create(self, task: Task, idempotency_key: str) -> tuple[Task, bool]:
+    def create(
+        self, task: Task, idempotency_key: str, *, events: Sequence[AuditEvent] = ()
+    ) -> tuple[Task, bool]:
         """Save a task once per owner and key. Returns (task, was_created).
+
+        A new task and its audit events are saved together: all of them, or nothing.
 
         The same key with the same `request` and `document_id` returns the first task and
         False. The same key with different data raises IdempotencyConflictError. This must be
@@ -61,8 +66,11 @@ class TaskRepository(Protocol):
         """This owner's tasks, newest first (by created_at, then id), starting after `after`."""
         ...
 
-    def update(self, task: Task, *, only_if: TaskStatus) -> bool:
-        """Save the progress of a task. False, and no change, if its status is not `only_if`."""
+    def update(self, task: Task, *, only_if: TaskStatus, events: Sequence[AuditEvent] = ()) -> bool:
+        """Save the progress of a task and its audit events: all of them, or nothing.
+
+        False, and no change, if its status is not `only_if`.
+        """
         ...
 
     def list_unfinished(self, before: datetime) -> list[Task]:
