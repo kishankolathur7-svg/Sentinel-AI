@@ -34,7 +34,11 @@ class FakeEmbedder:
 
 class FakeLLM:
     def generate(self, prompt: str) -> LLMResponse:
-        return LLMResponse(text="Grounded answer from context.", model="fake-llm", is_mock=True)
+        return LLMResponse(
+            text="Sentinel-AI runs safe workflows.",
+            model="fake-llm",
+            is_mock=True,
+        )
 
 
 def make_task_and_doc(
@@ -103,6 +107,7 @@ def test_workflow_selector_rule_fallbacks():
 def test_document_qa_uses_rag_and_filters_to_authorized_document():
     task, doc, content = make_task_and_doc("What does Sentinel-AI do?")
     other_doc_id = uuid4()
+    audit_events: list[tuple[str, dict]] = []
     candidates = [
         (
             RetrievedChunk(document_id=other_doc_id, text="Secret from other user", score=0.0),
@@ -120,13 +125,16 @@ def test_document_qa_uses_rag_and_filters_to_authorized_document():
         embedder=FakeEmbedder(),
         llm=FakeLLM(),
         rag_candidates=candidates,
+        authorized_document_ids={doc.id},
+        audit_callback=lambda event_type, details: audit_events.append((event_type, details)),
     )
 
     result = run_document_qa(ctx)
     assert result.workflow == "document_qa"
-    assert result.summary == "Grounded answer from context."
+    assert result.summary == "Sentinel-AI runs safe workflows."
     assert result.sources == [{"document_id": str(doc.id), "score": 1.0}]
     assert result.is_mock is True
+    assert any(event_type == "safety.rag_passed" for event_type, _ in audit_events)
 
 
 def test_document_summarization_extractive_and_llm():
@@ -143,7 +151,7 @@ def test_document_summarization_extractive_and_llm():
     llm_result = run_document_summarization(
         WorkflowContext(task=task, document=doc, document_bytes=content, llm=FakeLLM())
     )
-    assert llm_result.summary == "Grounded answer from context."
+    assert llm_result.summary == "Sentinel-AI runs safe workflows."
 
 
 def test_csv_analysis_and_report_generation_workflows():

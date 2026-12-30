@@ -1,7 +1,9 @@
 """Shared workflow context and result structures for Sentinel-AI."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
+from uuid import UUID
 
 from app.core.interfaces import Embedder, LLMGateway, RetrievedChunk, Retriever
 from app.safety.safety_pipeline import SafetyPipeline
@@ -21,6 +23,8 @@ class WorkflowContext:
     embedder: Embedder | None = None
     retriever: Retriever | None = None
     rag_candidates: list[tuple[RetrievedChunk, list[float]]] = field(default_factory=list)
+    authorized_document_ids: set[UUID] | None = None
+    audit_callback: Callable[[str, dict[str, Any]], None] | None = None
     safety_pipeline: SafetyPipeline = field(default_factory=SafetyPipeline)
     extra: dict[str, Any] = field(default_factory=dict)
 

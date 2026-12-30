@@ -6,11 +6,16 @@ Usage:
 
 import logging
 import sys
+from threading import Event
 
 from app.agents.executor import AgentRunnerConfig, SentinelAgentRunner
+from app.core.config import Settings
 from app.core.mocks import MockPolicyEngine
+from app.data.chunk_retriever import ChunkRetriever
+from app.data.postgres_repositories import PostgresChunkRepository
 from app.database.engine import make_engine
 from app.nlp.intent_classifier import ModelUnavailableError, TrainedIntentClassifier
+from app.services.ai import make_ai
 from worker.config import WorkerConfig
 from worker.queue import PostgresCheckpointStore, PostgresJobQueue
 from worker.runner import AgentWorker
@@ -29,25 +34,41 @@ def load_intent_classifier() -> TrainedIntentClassifier | None:
     return classifier
 
 
-def create_worker(config: WorkerConfig) -> AgentWorker:
-    """Wire together the PostgreSQL queue, checkpoint store, and SentinelAgentRunner."""
+def create_worker(
+    config: WorkerConfig,
+    *,
+    settings: Settings | None = None,
+) -> tuple[AgentWorker, Event]:
+    """Wire together PostgreSQL queue, checkpoints, P2 ``make_ai()``, and SentinelAgentRunner.
+
+    Returns ``(worker, ai_stopping_event)`` so callers/shutdown handlers can stop
+    in-flight AI provider requests cleanly.
+    """
     if not config.database_url:
         raise ValueError("DATABASE_URL must be configured to run the worker process.")
+
+    app_settings = settings if settings is not None else Settings()
+    ai = make_ai(app_settings)
 
     engine = make_engine(config.database_url)
     queue = PostgresJobQueue(engine)
     checkpoint_store = PostgresCheckpointStore(engine)
     runner = SentinelAgentRunner(
-        # Fail-safe default: deny tool calls until P4 supplies a concrete PolicyEngine.
+        # Fail-safe default: deny tool calls until P4's RuntimeGuard/PolicyEngine is attached.
         policy_engine=MockPolicyEngine(),
         intent_classifier=load_intent_classifier(),
+        llm=ai.llm,
+        embedder=ai.embedder,
+        retriever=ChunkRetriever(ai.embedder, PostgresChunkRepository(engine)),
         checkpoint_store=checkpoint_store,
         config=AgentRunnerConfig(
             max_steps=config.max_steps,
             deadline_seconds=config.execution_deadline_seconds,
+            require_runtime_guard=(app_settings.app_env == "production"),
         ),
     )
-    return AgentWorker(queue=queue, runner=runner, config=config)
+    worker = AgentWorker(queue=queue, runner=runner, config=config)
+    return worker, ai.stopping
 
 
 def main() -> int:
@@ -56,7 +77,7 @@ def main() -> int:
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
     config = WorkerConfig.from_env()
-    worker = create_worker(config)
+    worker, ai_stopping = create_worker(config)
     worker.install_signal_handlers()
     logging.getLogger("sentinel.worker").info(
         "Sentinel-AI worker started (concurrency=%d, poll=%.2fs, lease=%.1fs).",
@@ -64,7 +85,10 @@ def main() -> int:
         config.poll_interval_seconds,
         config.lease_seconds,
     )
-    worker.run_forever()
+    try:
+        worker.run_forever()
+    finally:
+        ai_stopping.set()
     logging.getLogger("sentinel.worker").info("Sentinel-AI worker stopped cleanly.")
     return 0
 
