@@ -6,7 +6,7 @@ from copy import deepcopy
 from typing import Any
 
 from app.auth.models import CurrentUser
-from app.core.interfaces import PolicyOutcome, ToolCall
+from app.core.interfaces import PolicyDecision, PolicyOutcome, ToolCall
 from app.core.repositories import AuditRepository
 from app.evaluation.output_evaluator import SentinelOutputEvaluator
 from app.safety.policy_engine import ExecutionContext, SentinelPolicyEngine
@@ -18,6 +18,16 @@ from app.schemas.task import Task, TaskStatus
 
 class RuntimeSafetyError(RuntimeError):
     """Safe error exposed when runtime execution is rejected."""
+
+
+class ApprovalRequiredError(RuntimeSafetyError):
+    """Signal that execution must pause for trusted approval."""
+
+    error_code = "APPROVAL_REQUIRED"
+    retryable = False
+
+    def __init__(self) -> None:
+        super().__init__("Tool execution requires approval")
 
 
 class RuntimeGuard:
@@ -64,7 +74,67 @@ class RuntimeGuard:
             )
         )
 
+    def _block_tool(self, stage: str, message: str) -> None:
+        self._audit(
+            "safety.tool_blocked",
+            {"stage": stage},
+        )
+        raise RuntimeSafetyError(message)
+
+    def _check_policy(self, call: ToolCall) -> PolicyDecision:
+        try:
+            decision = self.policy.check(call.model_copy(deep=True))
+        except Exception:
+            self._audit(
+                "safety.tool_blocked",
+                {"stage": "policy_failure"},
+            )
+            raise RuntimeSafetyError("Tool policy verification failed") from None
+
+        if (
+            not isinstance(decision, PolicyDecision)
+            or not isinstance(decision.outcome, PolicyOutcome)
+            or not isinstance(decision.reason, str)
+            or not decision.reason.strip()
+        ):
+            self._block_tool(
+                "invalid_policy_decision",
+                "Invalid tool policy decision",
+            )
+
+        if decision.outcome is PolicyOutcome.DENY:
+            self._block_tool(
+                "policy",
+                "Tool execution denied",
+            )
+
+        if decision.outcome not in (
+            PolicyOutcome.ALLOW,
+            PolicyOutcome.NEEDS_APPROVAL,
+        ):
+            self._block_tool(
+                "invalid_policy_decision",
+                "Invalid tool policy decision",
+            )
+
+        return decision
+
     def check_input(self) -> None:
+        context = self.policy.context
+
+        if (
+            self.user.id != self.task.owner_id
+            or context.actor_id != self.user.id
+            or context.task_id != self.task.id
+            or context.task_owner_id != self.task.owner_id
+            or context.role != self.user.role
+        ):
+            self._audit(
+                "safety.runtime_blocked",
+                {"stage": "execution_context"},
+            )
+            raise RuntimeSafetyError("Execution context mismatch")
+
         if self.task.status != TaskStatus.RUNNING:
             self._audit(
                 "safety.runtime_blocked",
@@ -96,35 +166,45 @@ class RuntimeGuard:
         self.check_input()
 
         if not isinstance(call, ToolCall):
+            self._block_tool(
+                "invalid_call",
+                "Invalid tool call",
+            )
+
+        try:
+            call = call.model_copy(deep=True)
+            call = ToolCall.model_validate(call.model_dump(mode="python"))
+        except Exception:
             self._audit(
                 "safety.tool_blocked",
                 {"stage": "invalid_call"},
             )
-            raise RuntimeSafetyError("Invalid tool call")
+            raise RuntimeSafetyError("Invalid tool call") from None
 
-        call = call.model_copy(deep=True)
-
-        decision = self.policy.check(call)
-
-        if decision.outcome != PolicyOutcome.ALLOW:
-            self._audit(
-                "safety.tool_blocked",
-                {"stage": "policy"},
+        if call.task_id != self.task.id:
+            self._block_tool(
+                "task_context",
+                "Tool task context mismatch",
             )
-            raise RuntimeSafetyError("Tool execution denied")
+
+        if not call.tool_name.strip():
+            self._block_tool(
+                "invalid_call",
+                "Invalid tool name",
+            )
 
         arguments = validate_structured_output(call.arguments)
 
         if not arguments.passed:
-            self._audit(
-                "safety.tool_blocked",
-                {"stage": "arguments"},
+            self._block_tool(
+                "arguments",
+                "Unsafe tool arguments",
             )
-            raise RuntimeSafetyError("Unsafe tool arguments")
+
+        decision = self._check_policy(call)
 
         try:
             approved_arguments = deepcopy(call.arguments)
-
             authorization_call = call.model_copy(deep=True)
 
             before = json.dumps(
@@ -148,18 +228,25 @@ class RuntimeGuard:
             raise RuntimeSafetyError("Resource authorization failed") from None
 
         if before != after:
-            self._audit(
-                "safety.tool_blocked",
-                {"stage": "argument_mutation"},
+            self._block_tool(
+                "argument_mutation",
+                "Tool authorization modified the call",
             )
-            raise RuntimeSafetyError("Tool authorization modified the call")
 
         if authorized is not True:
-            self._audit(
-                "safety.tool_blocked",
-                {"stage": "resource_authorization"},
+            self._block_tool(
+                "resource_authorization",
+                "Resource access denied",
             )
-            raise RuntimeSafetyError("Resource access denied")
+
+        self.check_input()
+
+        if decision.outcome is PolicyOutcome.NEEDS_APPROVAL:
+            self._audit(
+                "safety.tool_approval_required",
+                {"stage": "policy"},
+            )
+            raise ApprovalRequiredError()
 
         self._audit(
             "safety.tool_authorized",
