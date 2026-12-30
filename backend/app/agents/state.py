@@ -1,11 +1,10 @@
-
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Optional
-from enum import Enum
+from datetime import UTC, datetime
+from enum import StrEnum
+from typing import Any
 
 
-class TaskStatus(str, Enum):
+class TaskStatus(StrEnum):
     PENDING = "pending"
     RUNNING = "running"
     COMPLETED = "completed"
@@ -18,56 +17,46 @@ class AgentState:
     task_description: str
 
     status: TaskStatus = TaskStatus.PENDING
-    current_step: Optional[str] = None
+    current_step: str | None = None
     completed_steps: list[str] = field(default_factory=list)
 
-    result: Optional[Any] = None
-    error: Optional[str] = None
+    result: Any | None = None
+    error: str | None = None
 
     retry_count: int = 0
     max_retries: int = 3
 
-    created_at: datetime = field(
-        default_factory=lambda: datetime.now(timezone.utc)
-    )
-    updated_at: datetime = field(
-        default_factory=lambda: datetime.now(timezone.utc)
-    )
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
     def update_status(self, status: TaskStatus):
         allowed_transitions = {
             TaskStatus.PENDING: [TaskStatus.RUNNING],
-            TaskStatus.RUNNING: [
-                TaskStatus.COMPLETED,
-                TaskStatus.FAILED
-            ],
+            TaskStatus.RUNNING: [TaskStatus.COMPLETED, TaskStatus.FAILED],
             TaskStatus.FAILED: [TaskStatus.PENDING],
-            TaskStatus.COMPLETED: []
+            TaskStatus.COMPLETED: [],
         }
 
         if status not in allowed_transitions[self.status]:
-            raise ValueError(
-                f"Invalid transition: {self.status.value} "
-                f"to {status.value}"
-            )
+            raise ValueError(f"Invalid transition: {self.status.value} to {status.value}")
 
         self.status = status
-        self.updated_at = datetime.now(timezone.utc)
+        self.updated_at = datetime.now(UTC)
 
     def start_step(self, step: str):
         self.current_step = step
-        self.updated_at = datetime.now(timezone.utc)
+        self.updated_at = datetime.now(UTC)
 
     def complete_step(self, step: str):
         if step not in self.completed_steps:
             self.completed_steps.append(step)
 
         self.current_step = None
-        self.updated_at = datetime.now(timezone.utc)
+        self.updated_at = datetime.now(UTC)
 
     def set_result(self, result: Any):
         self.result = result
-        self.updated_at = datetime.now(timezone.utc)
+        self.updated_at = datetime.now(UTC)
 
     def set_error(self, error: str):
         self.error = error
