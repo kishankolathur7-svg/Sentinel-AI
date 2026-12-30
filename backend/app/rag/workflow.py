@@ -1,10 +1,6 @@
 """Orchestrate retrieval and answering for a RAG workflow."""
 
-from app.core.interfaces import (
-    Embedder,
-    LLMGateway,
-    RetrievedChunk,
-)
+from app.core.interfaces import Embedder, LLMGateway, RetrievedChunk
 from app.rag.answering import answer_with_context
 from app.rag.pipeline import retrieve_relevant_chunks
 from app.rag.results import RAGResult, RAGSource
@@ -16,6 +12,7 @@ def run_rag_workflow(
     llm: LLMGateway,
     candidates: list[tuple[RetrievedChunk, list[float]]],
     limit: int = 5,
+    min_score: float = 0.0,
 ) -> RAGResult:
     """Retrieve relevant chunks and generate an answer with source references."""
 
@@ -27,6 +24,7 @@ def run_rag_workflow(
         embedder=embedder,
         candidates=candidates,
         limit=limit,
+        min_score=min_score,
     )
 
     if not chunks:
@@ -38,18 +36,22 @@ def run_rag_workflow(
         llm=llm,
     )
 
-    # Keep one source per document, using its highest similarity score.
+    # Keep the highest-scoring chunk for each document.
     source_scores: dict = {}
 
     for chunk in chunks:
-        current_score = source_scores.get(chunk.document_id)
+        current = source_scores.get(chunk.document_id)
 
-        if current_score is None or chunk.score > current_score:
-            source_scores[chunk.document_id] = chunk.score
+        if current is None or chunk.score > current.score:
+            source_scores[chunk.document_id] = chunk
 
     sources = [
-        RAGSource(document_id=document_id, score=score)
-        for document_id, score in source_scores.items()
+        RAGSource(
+            document_id=chunk.document_id,
+            score=chunk.score,
+            chunk_text=chunk.text,
+        )
+        for chunk in source_scores.values()
     ]
 
     return RAGResult(
