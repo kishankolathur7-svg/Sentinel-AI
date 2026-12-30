@@ -1,3 +1,4 @@
+from datetime import timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -24,6 +25,8 @@ def get_overview(request: Request, repos: Repos, ai: CurrentAI, since: Since) ->
     settings = request.app.state.settings
     return AdminOverview(
         people=repos.people.count(),
+        logged_in_today=repos.people.count_logins(since + timedelta(days=6)),
+        latest_logins=repos.people.latest_logins(4),
         tasks_per_day=repos.tasks.count_per_day(since, days=7),
         documents=repos.documents.count_by_status(),
         waiting=repos.people.waiting(),

@@ -14,7 +14,7 @@ from uuid import UUID
 
 from app.auth.models import Role
 from app.rag.contracts import ChunkRecord, StoredChunk
-from app.schemas.admin import Person, WaitingRole
+from app.schemas.admin import LatestLogin, Person, WaitingRole
 from app.schemas.audit import AuditEvent, BlockedRequests, Problem, ProblemKind
 from app.schemas.document import Document, DocumentStatus
 from app.schemas.error import ErrorDetail
@@ -57,7 +57,14 @@ class DocumentRepository(Protocol):
         """Return None if it does not exist OR belongs to another user."""
         ...
 
-    def list(self, owner_id: UUID, *, after: ListPosition | None, limit: int) -> list[Document]:
+    def list(
+        self,
+        owner_id: UUID,
+        *,
+        status: DocumentStatus | None = None,
+        after: ListPosition | None,
+        limit: int,
+    ) -> list[Document]:
         """This owner's files, newest first (by created_at, then id), starting after `after`."""
         ...
 
@@ -138,8 +145,13 @@ class TaskRepository(Protocol):
 
     # The next ones count EVERY user's tasks. Only for callers whose role was checked.
 
-    def count_per_day(self, start: datetime, *, days: int) -> list[int]:
-        """New tasks in each period of 24 hours, beginning at `start`."""
+    def count_per_day(
+        self, start: datetime, *, days: int, owner_id: UUID | None = None
+    ) -> list[int]:
+        """New tasks in each period of 24 hours, beginning at `start`.
+
+        With `owner_id` only the tasks of that person, so then everyone may use it.
+        """
         ...
 
     def count_by_status(self, since: datetime) -> dict[TaskStatus, int]:
@@ -211,6 +223,12 @@ class PeopleRepository(Protocol):
     """Accounts and roles. Only for callers whose role was checked."""
 
     def count(self) -> int: ...
+
+    def count_logins(self, since: datetime) -> int:
+        """How many people logged in since then."""
+        ...
+
+    def latest_logins(self, limit: int) -> list[LatestLogin]: ...
 
     def list(
         self, *, reader_id: UUID, tasks_since: datetime, after: ListPosition | None, limit: int

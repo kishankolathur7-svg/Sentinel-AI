@@ -96,6 +96,11 @@ export interface MyCounts {
   documents: Partial<Record<DocumentStatus, number>>
 }
 
+export interface MyWeek {
+  /** Your own tasks on each of 7 days. The last one is today. */
+  tasks_per_day: number[]
+}
+
 export interface AuditOverview {
   /** Grouped by the rules of the safety check that the requests broke. */
   blocked_requests: { rules: string[]; count: number }[]
@@ -145,6 +150,9 @@ export interface WaitingRole {
 
 export interface AdminOverview {
   people: number
+  logged_in_today: number
+  /** The newest first. `name` is the email if someone has no name. */
+  latest_logins: { id: string; name: string; last_login_at: string }[]
   /** Everyone's tasks on each of 7 days. */
   tasks_per_day: number[]
   documents: Partial<Record<DocumentStatus, number>>

@@ -9,7 +9,7 @@ import { session } from '../services/session'
 import type { Health, Role } from '../types/api'
 
 const FIRST_PAGES: [Role, string][] = [
-  ['user', 'Your tasks'],
+  ['user', 'Your dashboard'],
   ['auditor', 'Auditor dashboard'],
   ['admin', 'Admin dashboard'],
 ]
@@ -109,7 +109,7 @@ test('coming back from GitHub opens your first page', async () => {
   })
   open('/login?code=abc')
   expect(await screen.findByText('Logging you in…')).toBeVisible()
-  expect(await screen.findByRole('heading', { level: 1, name: 'Your tasks' })).toBeVisible()
+  expect(await screen.findByRole('heading', { level: 1, name: 'Your dashboard' })).toBeVisible()
   expect(session.get()?.accessToken).toBe('token for abc')
 })
 

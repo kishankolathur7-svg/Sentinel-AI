@@ -2,10 +2,13 @@
 
 from typing import Any
 
+from app.core.audit import new_audit_event
 from app.core.interfaces import EmbeddingResponse, RetrievedChunk
 from app.core.repositories import ListPosition, Repositories
 from app.rag.contracts import StoredChunk
-from app.rag.workflow import run_rag_workflow
+from app.rag.safe_workflow import run_safe_rag_workflow
+from app.reliability.exceptions import SentinelError
+from app.safety.rag_safety import validate_question
 from app.schemas.document import Document, DocumentStatus
 from app.schemas.task import AnswerSource, Task, TaskAnswer
 from app.services.ai import AI
@@ -22,10 +25,52 @@ class FileAnswers:
         self._reader = reader
 
     def run(self, task: Task, document: Document | None) -> dict[str, Any]:
+        def audit(event_type: str, details: dict) -> None:
+            self._repos.audit.add(
+                new_audit_event(
+                    event_type,
+                    actor_id=task.owner_id,
+                    task_id=task.id,
+                    document_id=task.document_id,
+                    trace_id=task.trace_id,
+                    details=details,
+                )
+            )
+
+        if not validate_question(task.request).allowed:
+            audit("safety.rag_blocked", {"stage": "input"})
+            raise WorkError(
+                "RAG_SAFETY_BLOCKED",
+                "The request could not be answered safely.",
+            )
+
+        if document is not None and (
+            document.owner_id != task.owner_id or document.id != task.document_id
+        ):
+            audit("safety.rag_blocked", {"stage": "authorization"})
+            raise WorkError(
+                "RAG_SAFETY_BLOCKED",
+                "The request could not be answered safely.",
+            )
+
+        if task.document_id is not None and document is None:
+            audit("safety.rag_blocked", {"stage": "missing_document"})
+            raise WorkError(
+                "RAG_SAFETY_BLOCKED",
+                "The request could not be answered safely.",
+            )
+
         question = self._ai.embedder.embed(task.request)
         chunks = self._find_chunks(task, document, question.model)
+
+        authorized_ids = {
+            chunk.document_id
+            for chunk in chunks
+            if self._repos.documents.get(chunk.document_id, owner_id=task.owner_id) is not None
+            and (task.document_id is None or chunk.document_id == task.document_id)
+        }
         try:
-            result = run_rag_workflow(
+            result = run_safe_rag_workflow(
                 query=task.request,
                 embedder=_AlreadyEmbedded(question),
                 llm=self._ai.llm,
@@ -36,7 +81,15 @@ class FileAnswers:
                     )
                     for chunk in chunks
                 ],
+                authorized_document_ids=authorized_ids,
+                audit=audit,
             )
+        except SentinelError as exc:
+            raise WorkError(
+                exc.error_code,
+                exc.default_message,
+                retryable=exc.retryable,
+            ) from None
         except ValueError as exc:
             raise WorkError(
                 "NOTHING_FOUND", "Nothing about this was found in your files. Ask it another way."
@@ -45,6 +98,12 @@ class FileAnswers:
         sources = []
         for source in result.sources:
             found = self._repos.documents.get(source.document_id, owner_id=task.owner_id)
+            if found is None:
+                audit("safety.rag_blocked", {"stage": "source_authorization"})
+                raise WorkError(
+                    "RAG_SAFETY_BLOCKED",
+                    "The request could not be answered safely.",
+                )
             if found:
                 sources.append(
                     AnswerSource(document_id=found.id, filename=found.filename, score=source.score)
@@ -68,13 +127,21 @@ class FileAnswers:
             )
         return chunks
 
+    def _read(self, document: Document, trace_id: str) -> None:
+        """One bad file must not stop a question about all the others."""
+        try:
+            self._reader.read(document, trace_id).result()
+        except WorkError as exc:
+            if exc.retryable:  # the AI did not answer, so it would not answer the question either
+                raise
+
     def _wait_for_unread_documents(self, task: Task) -> None:
         after: ListPosition | None = None
         while True:
             found = self._repos.documents.list(task.owner_id, after=after, limit=100)
             for document in found:
                 if document.status == DocumentStatus.UNREAD:
-                    self._reader.read(document, task.trace_id).result()
+                    self._read(document, task.trace_id)
             if len(found) < 100:
                 break
             after = ListPosition(found[-1].created_at, found[-1].id)

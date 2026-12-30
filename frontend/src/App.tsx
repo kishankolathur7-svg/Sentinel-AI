@@ -10,7 +10,6 @@ import { HomePage } from './pages/HomePage'
 import { LoginPage } from './pages/LoginPage'
 import { NewPasswordPage } from './pages/NewPasswordPage'
 import { NewTaskPage } from './pages/NewTaskPage'
-import { AnalyticsPage } from './pages/PlaceholderPages'
 import { ProfilePage } from './pages/ProfilePage'
 import { SignUpPage } from './pages/SignUpPage'
 import { TaskDetailPage } from './pages/TaskDetailPage'
@@ -36,7 +35,6 @@ export function App() {
         <Route path="/files" element={<FilesPage />} />
         <Route path="/audit" element={<AuditLogPage />} />
         <Route path="/profile" element={<ProfilePage />} />
-        <Route path="/analytics" element={<AnalyticsPage />} />
         <Route
           path="*"
           element={

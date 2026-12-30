@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from app.safety.schemas import RiskLevel
@@ -93,3 +95,9 @@ def test_detection_disabled(monkeypatch):
     result = detect_sensitive_data("user@example.com")
 
     assert result.allowed is True
+
+
+def test_a_long_text_without_spaces_is_checked_quickly():
+    started = time.perf_counter()
+    assert redact_sensitive_data("a." * 50_000) == "a." * 50_000
+    assert time.perf_counter() - started < 5

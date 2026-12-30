@@ -14,7 +14,7 @@ from app.auth.models import Role
 from app.core.audit import PROBLEM_EVENTS, STOPPED_ANSWER, new_role_event, to_problem
 from app.core.repositories import IdempotencyConflictError, ListPosition, TaskSummary, as_uuid
 from app.rag.contracts import ChunkRecord, StoredChunk
-from app.schemas.admin import Person, WaitingRole
+from app.schemas.admin import LatestLogin, Person, WaitingRole
 from app.schemas.audit import AuditEvent, BlockedRequests, Problem, ProblemKind
 from app.schemas.document import Document, DocumentStatus
 from app.schemas.error import ErrorDetail
@@ -39,13 +39,21 @@ class InMemoryDocumentRepository:
         document = self._documents.get(document_id)
         return document if document and document.owner_id == owner_id else None
 
-    def list(self, owner_id: UUID, *, after: ListPosition | None, limit: int) -> list[Document]:
+    def list(
+        self,
+        owner_id: UUID,
+        *,
+        status: DocumentStatus | None = None,
+        after: ListPosition | None,
+        limit: int,
+    ) -> list[Document]:
         with self._lock:
             documents = list(self._documents.values())
         matches = [
             document
             for document in documents
             if document.owner_id == owner_id
+            and (status is None or document.status == status)
             and (after is None or (document.created_at, document.id) < after)
         ]
         matches.sort(key=lambda document: (document.created_at, document.id), reverse=True)
@@ -182,9 +190,13 @@ class InMemoryTaskRepository:
         with self._lock:
             return [task for task in self._tasks.values() if task.created_at >= since]
 
-    def count_per_day(self, start: datetime, *, days: int) -> list[int]:
+    def count_per_day(
+        self, start: datetime, *, days: int, owner_id: UUID | None = None
+    ) -> list[int]:
         found = Counter(
-            (task.created_at - start) // timedelta(days=1) for task in self._made_since(start)
+            (task.created_at - start) // timedelta(days=1)
+            for task in self._made_since(start)
+            if owner_id in (None, task.owner_id)
         )
         return [found[day] for day in range(days)]
 
@@ -302,6 +314,12 @@ class InMemoryPeopleRepository:
 
     def count(self) -> int:
         return 0
+
+    def count_logins(self, since: datetime) -> int:
+        return 0
+
+    def latest_logins(self, limit: int) -> list[LatestLogin]:
+        return []
 
     def list(
         self, *, reader_id: UUID, tasks_since: datetime, after: ListPosition | None, limit: int
