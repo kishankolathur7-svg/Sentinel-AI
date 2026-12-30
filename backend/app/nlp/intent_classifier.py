@@ -8,6 +8,11 @@ from app.core.interfaces import IntentPrediction
 from app.ml.train import MODEL_PATH
 from app.nlp.preprocessing import normalize_text
 
+# The intent when the model is not sure. P5's agent then chooses a workflow with its own rules.
+UNKNOWN_INTENT = "unknown"
+# `app.ml.train` prints what other values would do. P5's WorkflowSelector uses the same limit.
+MIN_CONFIDENCE = 0.5
+
 
 class ModelUnavailableError(Exception):
     """There is no trained model yet, or its file cannot be read."""
@@ -27,11 +32,12 @@ class TrainedIntentClassifier:
             ) from exc
 
     def classify(self, request: str) -> IntentPrediction:
-        """Raises ValueError when the request is empty."""
+        """`confidence` is always the score of the best guess, also when the intent is unknown.
+
+        Raises ValueError when the request is empty.
+        """
         scores = self._model.predict_proba([normalize_text(request)])[0]
         best = scores.argmax()
-        return IntentPrediction(
-            intent=str(self._model.classes_[best]),
-            confidence=float(scores[best]),
-            is_mock=False,
-        )
+        confidence = float(scores[best])
+        intent = str(self._model.classes_[best]) if confidence >= MIN_CONFIDENCE else UNKNOWN_INTENT
+        return IntentPrediction(intent=intent, confidence=confidence, is_mock=False)
