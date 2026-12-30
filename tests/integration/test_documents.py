@@ -179,6 +179,7 @@ def test_the_audit_log_says_that_a_file_was_checked(
     events = file_events(document_id)
     assert events == {
         "safety.document_privacy_passed": {"action": action},
+        "safety.document_ingestion_passed": {"chunk_count": 1},
         "document.processed": {"chunks": 1},
     }
 

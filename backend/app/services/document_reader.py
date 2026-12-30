@@ -10,7 +10,11 @@ from app.core.audit import new_audit_event
 from app.core.repositories import Repositories
 from app.rag.contracts import ChunkRecord
 from app.rag.document_processing import ProcessedChunk
-from app.rag.protected_pipeline import ingest_protected_document
+from app.rag.protected_pipeline import (
+    DocumentExtractionError,
+    EmptyDocumentError,
+    ingest_protected_document,
+)
 from app.rag.safe_workflow import RAGSafetyError
 from app.reliability.exceptions import SentinelError
 from app.schemas.audit import AuditEvent
@@ -22,7 +26,11 @@ from app.services.errors import SERVER_PROBLEM, WorkError, file_deleted
 logger = logging.getLogger("sentinel")
 
 # What P4's check says about a file. Its other events repeat our own, such as document.processed.
-SAFETY_EVENTS = {"safety.document_privacy_passed", "safety.document_blocked"}
+SAFETY_EVENTS = {
+    "safety.document_privacy_passed",
+    "safety.document_blocked",
+    "safety.document_ingestion_passed",
+}
 
 
 class DocumentReader:
@@ -107,6 +115,10 @@ class DocumentReader:
                 self._ai.embedder,
                 audit=lambda event_type, details: found.append((event_type, details)),
             )
+        except EmptyDocumentError as exc:
+            raise _stopped(["invalid_document"]) from exc
+        except DocumentExtractionError as exc:
+            raise _unreadable(content_type) from exc
         except RAGSafetyError as exc:
             # The error is the same for every reason. Its last event says what happened.
             _, details = found[-1]
@@ -119,8 +131,10 @@ class DocumentReader:
             if isinstance(cause, WorkError):
                 raise cause from None  # the AI failed, not the file
             if isinstance(cause, SentinelError):
-                raise unavailable() from exc  # the AI sent something that cannot be used
+                raise unavailable() from exc
             raise
+        except SentinelError as exc:
+            raise unavailable() from exc
 
     def _fail(
         self, document: Document, trace_id: str, reason: WorkError, checks: list[AuditEvent]

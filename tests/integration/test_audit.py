@@ -80,7 +80,6 @@ def test_auditors_and_admins_see_what_other_users_did(
         "document.uploaded",
         "safety.document_privacy_passed",
         "document.processed",
-        "safety.document_privacy_passed",
         "safety.document_ingestion_passed",
         "task.created",
         "safety.input_passed",
