@@ -1,7 +1,6 @@
 """From an uploaded file to an answer. The AI is pretended, everything else is real."""
 
 import io
-import json
 from datetime import timedelta
 from threading import Event
 from uuid import UUID, uuid4
