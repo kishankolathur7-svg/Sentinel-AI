@@ -250,3 +250,26 @@ def test_benchmark_script_reports_valid_metrics():
     assert report["worker_processed"] == 6
     assert report["safety_checks"]["default_policy_denied"] is True
     assert report["safety_checks"]["prompt_injection_blocked"] is True
+
+
+def test_create_worker_wires_make_ai_and_stopping_event(monkeypatch):
+    from threading import Event
+
+    from worker import main as worker_main
+
+    from app.core.config import Settings
+
+    monkeypatch.setattr(worker_main, "make_engine", lambda url: object())
+    settings = Settings(
+        _env_file=None,
+        app_env="development",
+        dev_auth_enabled=True,
+        database_url="postgresql://user:pass@localhost:5432/sentinel",
+    )
+    config = WorkerConfig(database_url=settings.database_url)
+    worker, ai_stopping = worker_main.create_worker(config, settings=settings)
+
+    assert isinstance(worker, AgentWorker)
+    assert isinstance(ai_stopping, Event)
+    assert worker._runner._llm is not None
+    assert worker._runner._embedder is not None

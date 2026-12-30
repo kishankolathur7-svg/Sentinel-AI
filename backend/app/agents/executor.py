@@ -19,6 +19,7 @@ from uuid import UUID, uuid4
 from app.agents.audit import AgentAuditLogger
 from app.agents.planner import TaskPlanner
 from app.agents.protocols import CancelChecker, CheckpointStore
+from app.agents.runtime_integration import build_resource_authorizer
 from app.agents.state import AgentState, TaskStatus
 from app.core.interfaces import (
     Embedder,
@@ -32,7 +33,7 @@ from app.core.interfaces import (
     ToolCall,
 )
 from app.core.mocks import MockPolicyEngine
-from app.core.repositories import AuditRepository, FileStorage
+from app.core.repositories import AuditRepository, DocumentRepository, FileStorage
 from app.reliability.exceptions import (
     OperationTimeoutError,
     RetryExhaustedError,
@@ -40,6 +41,13 @@ from app.reliability.exceptions import (
     ServiceUnavailableError,
 )
 from app.reliability.retry import RetryConfig, retry
+from app.safety.runtime_guard import (
+    ApprovalRequiredError as GuardApprovalRequiredError,
+)
+from app.safety.runtime_guard import (
+    RuntimeGuard,
+    RuntimeSafetyError,
+)
 from app.safety.safety_pipeline import SafetyPipeline
 from app.schemas.approval import Approval, ApprovalStatus
 from app.schemas.common import utc_now
@@ -47,10 +55,12 @@ from app.schemas.document import Document
 from app.schemas.error import ErrorDetail
 from app.schemas.task import Task
 from app.schemas.task import TaskStatus as SharedTaskStatus
+from app.services.errors import WorkError
 from app.tools.builtins import build_default_registry
 from app.tools.registry import (
     ApprovalRequiredError,
     DuplicateToolCallError,
+    ToolExecutionRecord,
     ToolPolicyDeniedError,
     ToolRegistry,
 )
@@ -72,6 +82,15 @@ _WORKFLOW_HANDLERS: dict[str, Callable[[WorkflowContext], WorkflowResult]] = {
     "unsupported": run_unsupported_intent,
 }
 
+# Workflow-dependent permissions enforced when task_processor dispatches internal workflows.
+_WORKFLOW_PERMISSIONS: dict[str, str] = {
+    "document_qa": "read_data",
+    "document_summarization": "read_data",
+    "csv_analysis": "read_data",
+    "report_generation": "generate_report",
+    "general_task": "read_data",
+}
+
 
 @dataclass(frozen=True)
 class AgentRunnerConfig:
@@ -89,6 +108,7 @@ class AgentRunnerConfig:
         )
     )
     prevent_duplicate_tools: bool = True
+    require_runtime_guard: bool = False
 
     def __post_init__(self) -> None:
         if type(self.max_steps) is not int or self.max_steps < 1:
@@ -164,9 +184,16 @@ class SentinelAgentRunner:
         approved_hashes: set[str] | None = None,
         cancel_check: CancelChecker | None = None,
         rag_candidates: list[tuple[RetrievedChunk, list[float]]] | None = None,
+        runtime_guard: RuntimeGuard | None = None,
+        document_repository: DocumentRepository | None = None,
     ) -> dict[str, Any]:
         """Run the full guarded agent lifecycle and return a JSON-serializable result."""
-        audit = AgentAuditLogger(repository=self._audit_repository)
+        audit = AgentAuditLogger(
+            repository=runtime_guard.audit_repository
+            if runtime_guard is not None and self._audit_repository is None
+            else self._audit_repository
+        )
+        effective_role = runtime_guard.user.role.value if runtime_guard is not None else role
         start_time = time.monotonic()
         deadline = start_time + self._config.deadline_seconds
 
@@ -182,6 +209,17 @@ class SentinelAgentRunner:
         if agent_state.status == TaskStatus.PENDING:
             agent_state.update_status(TaskStatus.RUNNING)
             self._save_checkpoint(task.id, agent_state)
+
+        # Fail closed when production/strict mode requires RuntimeGuard.
+        if self._config.require_runtime_guard and runtime_guard is None:
+            return self._fail(
+                task,
+                agent_state,
+                audit,
+                code="RUNTIME_GUARD_REQUIRED",
+                message="RuntimeGuard is required for tool execution.",
+                retryable=False,
+            )
 
         # 1. Input safety validation (P4 SafetyPipeline).
         input_safety = self._safety.check_input(task.request)
@@ -285,6 +323,15 @@ class SentinelAgentRunner:
 
         def run_selected_workflow(request_text: str, doc_id: UUID | None) -> dict[str, Any]:
             nonlocal workflow_result
+            # Enforce workflow-dependent permissions; unknown workflows are denied by default.
+            required_perm = _WORKFLOW_PERMISSIONS.get(workflow_name)
+            if required_perm is None:
+                raise ToolPolicyDeniedError(f"Unknown workflow '{workflow_name}' is denied.")
+            if effective_role is not None:
+                perm = self._safety.check_action(effective_role, required_perm)
+                if not perm.allowed:
+                    raise ToolPolicyDeniedError(perm.reason)
+            authorized_ids = {document.id} if document is not None else None
             wf_context = WorkflowContext(
                 task=task,
                 document=document,
@@ -294,6 +341,14 @@ class SentinelAgentRunner:
                 embedder=self._embedder,
                 retriever=self._retriever,
                 rag_candidates=list(rag_candidates or ()),
+                authorized_document_ids=authorized_ids,
+                audit_callback=lambda event_type, details: audit.record(
+                    event_type,
+                    task_id=task.id,
+                    trace_id=task.trace_id,
+                    document_id=document.id if document is not None else None,
+                    details=details,
+                ),
                 safety_pipeline=self._safety,
             )
             handler = _WORKFLOW_HANDLERS.get(workflow_name, run_general_task)
@@ -378,13 +433,55 @@ class SentinelAgentRunner:
             try:
                 record = self._execute_step_with_retry(
                     call=call,
-                    role=role,
+                    role=effective_role,
                     executed_hashes=executed_hashes,
                     approved_hashes=effective_approved,
                     context=step_context,
                     audit=audit,
                     task=task,
                     document=document,
+                    runtime_guard=runtime_guard,
+                    document_repository=document_repository,
+                )
+            except GuardApprovalRequiredError:
+                validated_args = self._registry.validate_arguments(
+                    call.tool_name, call.arguments
+                ).model_dump(mode="json")
+                guard_input_hash = compute_input_hash(call.tool_name, validated_args)
+                approval_payload = {
+                    "id": str(uuid4()),
+                    "task_id": str(task.id),
+                    "tool_name": call.tool_name,
+                    "tool_arguments": validated_args,
+                    "input_hash": guard_input_hash,
+                    "reason": "Tool execution requires approval",
+                    "status": ApprovalStatus.PENDING.value,
+                    "requested_at": utc_now().isoformat(),
+                    "step_id": step["step_id"],
+                    "action": step["action"],
+                }
+                agent_state.request_approval(approval_payload)
+                audit.record(
+                    "agent.approval_requested",
+                    task_id=task.id,
+                    trace_id=task.trace_id,
+                    document_id=document.id if document is not None else None,
+                    details={
+                        "tool_name": call.tool_name,
+                        "input_hash": guard_input_hash,
+                        "reason": "Tool execution requires approval",
+                    },
+                )
+                self._save_checkpoint(task.id, agent_state)
+                return self._build_response(
+                    task=task,
+                    state=agent_state,
+                    audit=audit,
+                    summary=f"Waiting for approval to run '{call.tool_name}'.",
+                    workflow=workflow_name,
+                    plan=plan,
+                    pending_approval=approval_payload,
+                    tool_records=tool_records,
                 )
             except ApprovalRequiredError as exc:
                 approval_payload = {
@@ -441,6 +538,25 @@ class SentinelAgentRunner:
                     plan=plan,
                     tool_records=tool_records,
                 )
+            except RuntimeSafetyError as exc:
+                audit.record(
+                    "agent.runtime_blocked",
+                    task_id=task.id,
+                    trace_id=task.trace_id,
+                    document_id=document.id if document is not None else None,
+                    details={"tool_name": call.tool_name, "reason": str(exc)},
+                )
+                return self._fail(
+                    task,
+                    agent_state,
+                    audit,
+                    code="RUNTIME_SAFETY_BLOCKED",
+                    message=str(exc),
+                    retryable=False,
+                    workflow=workflow_name,
+                    plan=plan,
+                    tool_records=tool_records,
+                )
             except DuplicateToolCallError as exc:
                 return self._fail(
                     task,
@@ -449,6 +565,18 @@ class SentinelAgentRunner:
                     code=exc.error_code,
                     message=exc.message,
                     retryable=False,
+                    workflow=workflow_name,
+                    plan=plan,
+                    tool_records=tool_records,
+                )
+            except WorkError as exc:
+                return self._fail(
+                    task,
+                    agent_state,
+                    audit,
+                    code=exc.code,
+                    message=exc.message,
+                    retryable=exc.retryable,
                     workflow=workflow_name,
                     plan=plan,
                     tool_records=tool_records,
@@ -482,18 +610,20 @@ class SentinelAgentRunner:
             agent_state.complete_step(step_key)
             tool_records.append(record.to_dict())
 
-            audit.record(
-                "agent.tool_executed",
-                task_id=task.id,
-                trace_id=task.trace_id,
-                document_id=document.id if document is not None else None,
-                details={
-                    "tool_name": record.tool_name,
-                    "input_hash": record.input_hash,
-                    "policy_outcome": record.policy_outcome,
-                    "duration_ms": round(record.duration_ms, 3),
-                },
-            )
+            # Avoid duplicate audit events when RuntimeGuard already writes to the same repository.
+            if runtime_guard is None or audit._repository is not runtime_guard.audit_repository:
+                audit.record(
+                    "agent.tool_executed",
+                    task_id=task.id,
+                    trace_id=task.trace_id,
+                    document_id=document.id if document is not None else None,
+                    details={
+                        "tool_name": record.tool_name,
+                        "input_hash": record.input_hash,
+                        "policy_outcome": record.policy_outcome,
+                        "duration_ms": round(record.duration_ms, 3),
+                    },
+                )
 
             # Capture outputs needed by downstream steps.
             if step["action"] == "extract_content":
@@ -541,9 +671,27 @@ class SentinelAgentRunner:
             "is_mock": is_mock,
         }
 
-        # 5. Output evaluation gating (P4 OutputEvaluator protocol).
+        # 5. Output evaluation gating (P4 RuntimeGuard or OutputEvaluator protocol).
         evaluation_payload: dict[str, Any] | None = None
-        if self._evaluator is not None:
+        if runtime_guard is not None:
+            try:
+                runtime_guard.validate_final_output(candidate_output)
+                evaluation_payload = {"passed": True, "reasons": ["runtime_guard_passed"]}
+            except RuntimeSafetyError as exc:
+                evaluation_payload = {"passed": False, "reasons": [str(exc)]}
+                return self._fail(
+                    task,
+                    agent_state,
+                    audit,
+                    code="EVALUATION_FAILED",
+                    message=str(exc),
+                    retryable=False,
+                    workflow=workflow_name,
+                    plan=plan,
+                    evaluation=evaluation_payload,
+                    tool_records=tool_records,
+                )
+        elif self._evaluator is not None:
             evaluation = self._evaluator.evaluate(task, candidate_output)
             evaluation_payload = {
                 "passed": evaluation.passed,
@@ -606,9 +754,15 @@ class SentinelAgentRunner:
         role: str | None = None,
         cancel_check: CancelChecker | None = None,
         rag_candidates: list[tuple[RetrievedChunk, list[float]]] | None = None,
+        runtime_guard: RuntimeGuard | None = None,
+        document_repository: DocumentRepository | None = None,
     ) -> dict[str, Any]:
         """Resume a paused task after a human-in-the-loop approval decision."""
-        audit = AgentAuditLogger(repository=self._audit_repository)
+        audit = AgentAuditLogger(
+            repository=runtime_guard.audit_repository
+            if runtime_guard is not None and self._audit_repository is None
+            else self._audit_repository
+        )
         state = AgentState.from_checkpoint(checkpoint)
 
         if (
@@ -719,6 +873,8 @@ class SentinelAgentRunner:
             approved_hashes={expected_hash},
             cancel_check=cancel_check,
             rag_candidates=rag_candidates,
+            runtime_guard=runtime_guard,
+            document_repository=document_repository,
         )
 
     def _execute_step_with_retry(
@@ -732,18 +888,59 @@ class SentinelAgentRunner:
         audit: AgentAuditLogger,
         task: Task,
         document: Document | None,
+        runtime_guard: RuntimeGuard | None = None,
+        document_repository: DocumentRepository | None = None,
     ):
         spec = self._registry.get(call.tool_name)
 
         def invoke():
-            return self._registry.execute(
+            if runtime_guard is None:
+                return self._registry.execute(
+                    call,
+                    policy_engine=self._policy_engine,
+                    role=role,
+                    executed_hashes=executed_hashes,
+                    approved_hashes=approved_hashes,
+                    context=context,
+                    prevent_duplicates=self._config.prevent_duplicate_tools,
+                )
+
+            validated_input = self._registry.validate_arguments(call.tool_name, call.arguments)
+            canonical_args = validated_input.model_dump(mode="json")
+            input_hash = compute_input_hash(call.tool_name, canonical_args)
+            if self._config.prevent_duplicate_tools and input_hash in executed_hashes:
+                raise DuplicateToolCallError(
+                    f"Tool '{call.tool_name}' with identical arguments was already executed."
+                )
+
+            if role is not None and spec.required_permission is not None:
+                perm = self._safety.check_action(role, spec.required_permission)
+                if not perm.allowed:
+                    raise ToolPolicyDeniedError(perm.reason)
+
+            authorize_resources = build_resource_authorizer(task, document, document_repository)
+
+            def guarded_executor(approved_args: dict[str, Any]) -> dict[str, Any]:
+                checked_in = spec.input_schema.model_validate(approved_args)
+                raw_out = spec.handler(checked_in, context)
+                return self._registry._validate_output(spec, raw_out)
+
+            start = time.perf_counter()
+            output = runtime_guard.execute_tool(
                 call,
-                policy_engine=self._policy_engine,
-                role=role,
-                executed_hashes=executed_hashes,
-                approved_hashes=approved_hashes,
-                context=context,
-                prevent_duplicates=self._config.prevent_duplicate_tools,
+                executor=guarded_executor,
+                authorize_resources=authorize_resources,
+            )
+            duration_ms = (time.perf_counter() - start) * 1000.0
+            executed_hashes.add(input_hash)
+            return ToolExecutionRecord(
+                tool_name=call.tool_name,
+                input_hash=input_hash,
+                policy_outcome=PolicyOutcome.ALLOW.value,
+                policy_reason="Authorized by RuntimeGuard",
+                output=output,
+                duration_ms=duration_ms,
+                safe_to_retry=spec.safe_to_retry,
             )
 
         if not spec.safe_to_retry:

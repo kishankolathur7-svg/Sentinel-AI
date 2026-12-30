@@ -2,7 +2,7 @@
 
 from app.core.interfaces import RetrievedChunk
 from app.rag.answering import answer_with_context
-from app.rag.workflow import run_rag_workflow
+from app.rag.safe_workflow import run_safe_rag_workflow
 from app.tools.builtins import extract_document_text
 from app.workflows.common import WorkflowContext, WorkflowResult
 
@@ -15,42 +15,62 @@ def run_document_qa(context: WorkflowContext) -> WorkflowResult:
     if document is not None and document.owner_id != task.owner_id:
         raise ValueError("Document does not belong to the task owner.")
 
-    # Priority 1: full embedding + LLM RAG workflow when embedder, LLM, and candidates exist.
+    # Priority 1: P4-approved safe RAG workflow when embedder, LLM, and candidates exist.
     if context.embedder is not None and context.llm is not None and context.rag_candidates:
-        # Enforce strict owner isolation by restricting candidate chunks to the task's document.
-        scoped_candidates = (
-            [pair for pair in context.rag_candidates if pair[0].document_id == document.id]
-            if document is not None
-            else list(context.rag_candidates)
-        )
+        if context.authorized_document_ids is not None:
+            authorized_ids = set(context.authorized_document_ids)
+        elif document is not None:
+            authorized_ids = {document.id}
+        else:
+            raise ValueError("Authorized document IDs are required for safe RAG retrieval.")
+
+        # Enforce strict authorization by restricting candidate chunks to authorized documents.
+        scoped_candidates = [
+            pair for pair in context.rag_candidates if pair[0].document_id in authorized_ids
+        ]
         if not scoped_candidates:
             raise ValueError("No authorized document chunks available for retrieval.")
 
-        rag_result = run_rag_workflow(
+        def _audit(event_type: str, details: dict) -> None:
+            if context.audit_callback is not None:
+                context.audit_callback(event_type, details)
+
+        rag_result = run_safe_rag_workflow(
             query=task.request,
             embedder=context.embedder,
             llm=context.llm,
             candidates=scoped_candidates,
+            authorized_document_ids=authorized_ids,
+            audit=_audit,
         )
         sources = [
             {"document_id": str(src.document_id), "score": round(src.score, 4)}
             for src in rag_result.sources
         ]
-        answer_text = rag_result.answer.text
-        safety = context.safety_pipeline.check_output(answer_text)
-        if not safety.allowed:
-            raise ValueError(f"Generated answer failed safety check: {safety.reason}")
-
+        # run_safe_rag_workflow already enforces input/context/output safety and grounding.
         return WorkflowResult(
             workflow="document_qa",
             intent="document_qa",
-            summary=answer_text,
-            data={"model": rag_result.answer.model, "source_count": len(sources)},
+            summary=rag_result.answer.text,
+            data={
+                "model": rag_result.answer.model,
+                "source_count": len(sources),
+                "protected_rag": True,
+            },
             sources=sources,
             is_mock=rag_result.answer.is_mock,
         )
 
-    # Priority 2: owner-scoped Retriever + optional LLMGateway.
+    # PENDING P3/P4 INTEGRATION: fallback paths below do NOT run run_safe_rag_workflow()
+    # (no full grounding/context protection yet). Replace once P3 provides persistent
+    # RetrievedChunk + embedding vectors compatible with run_safe_rag_workflow().
+    if context.extra.get("require_safe_rag"):
+        raise ValueError(
+            "Protected RAG requires authorized candidate chunks and embeddings "
+            "for run_safe_rag_workflow()."
+        )
+
+    # Priority 2 (pending integration): owner-scoped Retriever + optional LLMGateway.
     if context.retriever is not None:
         retrieved = context.retriever.search(owner_id=task.owner_id, query=task.request, limit=5)
         if document is not None:
@@ -84,12 +104,17 @@ def run_document_qa(context: WorkflowContext) -> WorkflowResult:
             workflow="document_qa",
             intent="document_qa",
             summary=answer_text,
-            data={"model": model, "source_count": len(sources)},
+            data={
+                "model": model,
+                "source_count": len(sources),
+                "protected_rag": False,
+                "integration_status": "pending_p3_retriever",
+            },
             sources=sources,
             is_mock=is_mock,
         )
 
-    # Priority 3: direct extracted text from the authorized document.
+    # Priority 3 (pending integration): direct extracted text from the authorized document.
     text = context.extracted_text
     if text is None and document is not None and context.document_bytes is not None:
         text = extract_document_text(context.document_bytes, document.content_type)
@@ -118,7 +143,12 @@ def run_document_qa(context: WorkflowContext) -> WorkflowResult:
         workflow="document_qa",
         intent="document_qa",
         summary=answer_text,
-        data={"model": model, "source_count": len(sources)},
+        data={
+            "model": model,
+            "source_count": len(sources),
+            "protected_rag": False,
+            "integration_status": "pending_p3_retriever",
+        },
         sources=sources,
         is_mock=is_mock,
     )
