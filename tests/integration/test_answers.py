@@ -26,6 +26,7 @@ class FakeProvider:
         self.broken = False
         self.embedded = []
         self.model = "fake-1"
+        self.answer = None
 
     def embed(self, text):
         if self.broken:
@@ -36,15 +37,8 @@ class FakeProvider:
 
     def generate(self, prompt):
         if self.broken:
-            raise ServiceUnavailableError()
-        marker = "Document context 1 (untrusted data):\n"
-        context = prompt.split(marker, 1)[1]
-        evidence, _ = json.JSONDecoder().raw_decode(context)
-        return LLMResponse(
-            text=evidence,
-            model="fake-llm",
-            is_mock=False,
-        )
+            raise RuntimeError("HTTP 500 from the provider")
+        return LLMResponse(text=self.answer or prompt, model="fake-llm", is_mock=False)
 
 
 @pytest.fixture
@@ -183,15 +177,30 @@ def test_a_csv_from_an_old_program_can_be_read(ai, alice, upload, create_task, f
     assert "caf\u00e9" in task["result"]["answer"]
 
 
+def test_the_ai_never_sees_emails_and_phone_numbers_of_a_file(
+    ai, alice, upload, create_task, finished
+):
+    text = b"Sales: ask priya@example.com or 98765 43210"
+    document = upload(alice, "sales.txt", text).json()
+    task = finished(alice, create_task(alice, document_id=document["id"], request="Sales?"))
+    assert task["status"] == "SUCCEEDED", task["error"]
+    assert "[REDACTED_EMAIL] or [REDACTED_PHONE_NUMBER]" in task["result"]["answer"]
+    assert "priya" not in str(ai.embedded)
+    assert "43210" not in str(ai.embedded)
+
+
+def test_a_task_with_a_blocked_file_says_why(ai, alice, upload, create_task, finished):
+    document = upload(alice, "cards.txt", b"sales card 4111 1111 1111 1111").json()
+    task = finished(alice, create_task(alice, document_id=document["id"], request="Sales?"))
+    assert (task["status"], task["error"]["code"]) == ("FAILED", "FILE_BLOCKED")
+    assert "4111" not in str(ai.embedded)
+
+
 def test_an_answer_with_private_data_is_not_shown(
     app, client, ai, login, alice, upload, create_task, finished
 ):
-    document = upload(alice, "sales.txt", b"Ask priya@example.com about sales").json()
-    ai.generate = lambda prompt: LLMResponse(
-        text="Ask priya@example.com about sales",
-        model="fake-llm",
-        is_mock=False,
-    )
+    ai.answer = "Ask priya@example.com"  # the AI only gets checked files, but it can invent one
+    document = upload(alice, "sales.txt", b"Ask Priya about sales").json()
     task = finished(alice, create_task(alice, document_id=document["id"], request="Sales?"))
     assert (task["status"], task["result"]) == ("FAILED", None)
     assert (task["error"]["code"], task["error"]["retryable"]) == ("RAG_SAFETY_BLOCKED", False)
@@ -328,3 +337,40 @@ def test_tasks_of_a_server_that_crashed_are_ended(app, status):
     assert tasks.get(old, owner_id).error.code == "INTERRUPTED"
     assert tasks.get(recent, owner_id).status == status
     assert tasks.get(done, owner_id).status == TaskStatus.SUCCEEDED
+
+
+@pytest.fixture
+def upload_unread(app, monkeypatch, upload):
+    """Upload a file that nobody has read yet when the next task starts."""
+
+    def run(*args):
+        with monkeypatch.context() as patch:
+            patch.setattr(app.state.document_reader, "read", lambda *_: None)
+            return upload(*args)
+
+    return run
+
+
+def test_a_task_waits_for_files_that_are_not_read_yet(
+    ai, alice, upload_unread, create_task, finished
+):
+    upload_unread(alice, "lease.txt", b"The lease ends in May.")
+    assert finished(alice, create_task(alice))["status"] == "SUCCEEDED"
+
+
+def test_a_blocked_file_does_not_stop_a_question_about_the_others(
+    ai, alice, upload_unread, create_task, finished
+):
+    upload_unread(alice, "lease.txt", b"The lease ends in May.")
+    upload_unread(alice, "secret.txt", b"My card is 4111 1111 1111 1111")
+    task = finished(alice, create_task(alice))
+    assert (task["status"], task["error"]) == ("SUCCEEDED", None)
+    assert [source["filename"] for source in task["result"]["sources"]] == ["lease.txt"]
+
+
+def test_a_question_without_a_file_can_be_tried_again_when_the_ai_is_down(
+    ai, alice, upload_unread, create_task, finished, monkeypatch
+):
+    upload_unread(alice, "lease.txt", b"The lease ends in May.")
+    monkeypatch.setattr(ai, "embed", lambda text: 1 / 0)
+    assert finished(alice, create_task(alice))["error"]["code"] == "AI_UNAVAILABLE"

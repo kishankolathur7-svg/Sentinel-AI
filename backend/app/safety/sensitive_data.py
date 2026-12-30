@@ -9,9 +9,9 @@ from .security_normalization import normalize_security_text
 
 SENSITIVE_PATTERNS = {
     "email": (
-        r"(?<![A-Za-z0-9._%+-])"
-        r"[A-Za-z0-9._%+-]{1,64}@"
-        r"[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}\b"
+        # At most 64, as in real addresses. Without a limit, a long text takes hours.
+        r"\b[A-Za-z0-9._%+-]{1,64}@"
+        r"[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"
     ),
     "phone_number": (
         r"(?<!\w)(?:\+91[ -]?)?"

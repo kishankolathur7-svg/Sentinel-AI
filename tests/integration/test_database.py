@@ -75,6 +75,7 @@ def test_data_is_still_there_after_a_restart(
     events = after.get("audit/events", headers=headers("auditor")).json()["items"]
     assert {event["event_type"] for event in events} == {
         "document.uploaded",
+        "safety.document_privacy_passed",
         "document.processed",
         "safety.document_privacy_passed",
         "safety.document_ingestion_passed",

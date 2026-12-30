@@ -73,12 +73,8 @@ class _Safe:
                 retryable=exc.retryable,
             ) from None
         except Exception as exc:
-            logger.error("AI provider failed: %s", type(exc).__name__)
-            raise WorkError(
-                "AI_UNAVAILABLE",
-                "The AI could not complete the request.",
-                retryable=False,
-            ) from None
+            logger.error("The AI failed: %s: %s", type(exc).__name__, exc)
+            raise unavailable() from exc
 
 
 class _SafeEmbedder(_Safe):
@@ -89,6 +85,12 @@ class _SafeEmbedder(_Safe):
 class _SafeLLM(_Safe):
     def generate(self, prompt: str) -> LLMResponse:
         return self._call("generate", prompt)
+
+
+def unavailable() -> WorkError:
+    return WorkError(
+        "AI_UNAVAILABLE", "The AI did not answer. Try again in a moment.", retryable=True
+    )
 
 
 def interrupted() -> WorkError:

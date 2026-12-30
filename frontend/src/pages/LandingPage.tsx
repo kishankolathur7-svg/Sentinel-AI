@@ -50,15 +50,15 @@ const RECORD = [
 const ROLES = [
   {
     name: 'User',
-    firstStop: 'Your tasks',
+    firstStop: 'Your dashboard',
     text: 'Give the AI work, upload files and read the results.',
   },
   {
     name: 'Auditor',
-    firstStop: 'The audit log',
+    firstStop: 'The auditor dashboard',
     text: 'Check what happened, when, and who was involved.',
   },
-  { name: 'Admin', firstStop: 'The audit log', text: 'Keep an eye on the whole system.' },
+  { name: 'Admin', firstStop: 'The admin dashboard', text: 'Keep an eye on the whole system.' },
 ]
 
 interface Member {

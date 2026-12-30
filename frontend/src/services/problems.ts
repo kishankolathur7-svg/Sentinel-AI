@@ -22,6 +22,8 @@ const FAILURES: Record<string, string> = {
   NO_FILES: 'The person has no files the AI can read',
   NO_TEXT_IN_FILE: 'No text was found in the file',
   FILE_UNREADABLE: 'The file is damaged or locked',
+  FILE_BLOCKED: 'The file has a password or a private number in it',
+  FILE_TOO_LONG: 'The file has too much text',
   FILE_MISSING: 'The file is not on the server',
   FILE_DELETED: 'The file was deleted too early',
   NOTHING_FOUND: 'Nothing in the files fits the question',
@@ -30,7 +32,7 @@ const FAILURES: Record<string, string> = {
   INTERNAL_ERROR: 'Something went wrong on the server',
   OUTPUT_BLOCKED: 'The answer did not pass the safety check',
 }
-const failure = (code: string | null) => FAILURES[code ?? ''] ?? `Unknown reason (${code})`
+export const failure = (code: string | null) => FAILURES[code ?? ''] ?? `Unknown reason (${code})`
 
 const listFormat = new Intl.ListFormat('en')
 

@@ -89,6 +89,8 @@ test('offers every action the API records', async () => {
     'safety.input_passed',
     'safety.input_blocked',
     'safety.output_blocked',
+    'safety.document_privacy_passed',
+    'safety.document_blocked',
     'role.changed',
   ])
 })
@@ -185,6 +187,6 @@ test.each([
   ['auditor', true],
   ['admin', true],
 ] as const)('menu link to the audit log for %s: %s', (role, shown) => {
-  openAs(role, '/analytics')
+  openAs(role, '/tasks/new')
   expect(screen.queryByRole('link', { name: 'Audit log' }) !== null).toBe(shown)
 })
