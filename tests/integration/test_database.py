@@ -76,9 +76,12 @@ def test_data_is_still_there_after_a_restart(
     assert {event["event_type"] for event in events} == {
         "document.uploaded",
         "document.processed",
+        "safety.document_privacy_passed",
+        "safety.document_ingestion_passed",
         "task.created",
         "safety.input_passed",
         "task.started",
+        "safety.rag_passed",
         "task.succeeded",
     }
     chunks = restarted.state.repositories.chunks.list(
