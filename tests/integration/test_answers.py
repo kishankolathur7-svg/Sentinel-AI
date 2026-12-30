@@ -37,8 +37,13 @@ class FakeProvider:
 
     def generate(self, prompt):
         if self.broken:
-            raise RuntimeError("HTTP 500 from the provider")
-        return LLMResponse(text=self.answer or prompt, model="fake-llm", is_mock=False)
+            raise ServiceUnavailableError()
+        if self.answer is not None:
+            return LLMResponse(text=self.answer, model="fake-llm", is_mock=False)
+        marker = "Document context 1 (untrusted data):\n"
+        context = prompt.split(marker, 1)[1]
+        evidence, _ = json.JSONDecoder().raw_decode(context)
+        return LLMResponse(text=evidence, model="fake-llm", is_mock=False)
 
 
 @pytest.fixture
