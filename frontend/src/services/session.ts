@@ -14,6 +14,8 @@ export function canReadAuditLog(role: Role) {
   return role === 'auditor' || role === 'admin'
 }
 
+export const ROLES: Record<Role, string> = { user: 'User', auditor: 'Auditor', admin: 'Admin' }
+
 const STORAGE_KEY = 'sentinel-session'
 const listeners = new Set<() => void>()
 

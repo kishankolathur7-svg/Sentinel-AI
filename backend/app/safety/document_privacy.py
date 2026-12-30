@@ -1,12 +1,15 @@
 """Conservative pre-embedding privacy screening; not comprehensive DLP."""
 
-import re
 import unicodedata
 from dataclasses import dataclass, field
 from enum import StrEnum
 
 from app.safety.security_normalization import normalize_security_text
-from app.safety.sensitive_data import HIGH_RISK_TYPES, SENSITIVE_PATTERNS, redact_sensitive_data
+from app.safety.sensitive_data import (
+    HIGH_RISK_TYPES,
+    redact_sensitive_data,
+    sensitive_categories,
+)
 
 
 class PrivacyAction(StrEnum):
@@ -24,11 +27,6 @@ class PrivacyResult:
     @property
     def allowed(self) -> bool:
         return self.action != PrivacyAction.BLOCK
-
-
-def sensitive_categories(text: str) -> tuple[str, ...]:
-    normalized = normalize_security_text(text)
-    return tuple(k for k, p in SENSITIVE_PATTERNS.items() if re.search(p, normalized, re.I))
 
 
 def validate_document_privacy(text: object, *, max_chars: int = 1_000_000) -> PrivacyResult:

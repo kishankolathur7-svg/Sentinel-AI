@@ -195,7 +195,9 @@ def test_an_answer_with_private_data_is_not_shown(
     task = finished(alice, create_task(alice, document_id=document["id"], request="Sales?"))
     assert (task["status"], task["result"]) == ("FAILED", None)
     assert (task["error"]["code"], task["error"]["retryable"]) == ("RAG_SAFETY_BLOCKED", False)
-    assert "email" not in str(task)  # which rule matched is only for auditors
+    assert "email" not in str(task)
+    assert "output_sensitive" not in str(task)
+    assert "priya" not in str(task)
 
     stop_background_work(app)  # so that the last event is saved
     answer = client.get("audit/events", headers=login("auditor"), params={"task_id": task["id"]})

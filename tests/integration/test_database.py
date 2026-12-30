@@ -60,6 +60,8 @@ def test_data_is_still_there_after_a_restart(
     document = upload(alice).json()
     task = finished(alice, create_task(alice, document_id=document["id"]))
     assert task["status"] == "SUCCEEDED"
+    document = client.get(f"documents/{document['id']}", headers=alice).json()
+    assert document["status"] == "READY"
 
     restarted = create_app(settings)
     after = TestClient(restarted, base_url=str(client.base_url))
@@ -177,6 +179,34 @@ def test_events_of_one_task_are_oldest_first(app, alice, create_task, finished):
 
 def test_migrations_match_the_tables_in_the_code(alembic_config):
     command.check(alembic_config)
+
+
+def test_files_added_before_their_status_was_recorded(alembic_config, engine):
+    """Files whose text was saved are ready. Nobody knows about the others."""
+    command.downgrade(alembic_config, "0005")
+    ready, unknown = uuid4(), uuid4()
+    with engine.begin() as db:
+        for document_id in (ready, unknown):
+            db.execute(
+                text(
+                    "INSERT INTO app.documents "
+                    "(id, owner_id, filename, content_type, size_bytes, sha256, created_at) "
+                    "VALUES (:id, :id, 'a.txt', 'text/plain', 1, 'x', now())"
+                ),
+                {"id": document_id},
+            )
+        db.execute(
+            text(
+                "INSERT INTO app.chunks "
+                "(id, document_id, ordinal, text, embedding_model, embedding) "
+                "VALUES (:id, :id, 0, 'a', 'm', '{1}')"
+            ),
+            {"id": ready},
+        )
+    command.upgrade(alembic_config, "head")
+    with engine.connect() as db:
+        rows = db.execute(text("SELECT id, status, error FROM app.documents"))
+        assert {tuple(row) for row in rows} == {(ready, "READY", None), (unknown, "UNREAD", None)}
 
 
 def test_migrations_can_be_undone_and_repeated(alembic_config, engine):

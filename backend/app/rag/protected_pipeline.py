@@ -21,6 +21,7 @@ from app.safety.rag_safety import (
     validate_question,
 )
 from app.schemas.document import ContentType
+from app.services.errors import WorkError
 
 AuditCallback = Callable[[str, dict[str, Any]], None]
 
@@ -119,6 +120,12 @@ def ingest_protected_document(
             for index, (chunk, embedding) in enumerate(zip(chunks, embeddings, strict=True))
         ]
 
+    except WorkError:
+        audit(
+            "reliability.document_failed",
+            {"stage": "chunking_or_embedding"},
+        )
+        raise
     except SentinelError as exc:
         audit(
             "reliability.document_failed",

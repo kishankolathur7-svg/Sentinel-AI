@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -45,7 +45,7 @@ test('your name in the menu opens the profile, where you log out', async () => {
   expect(screen.queryByRole('button', { name: 'Log out' })).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole('link', { name: 'Priya, your profile' }))
   expect(await screen.findByLabelText('Email')).toHaveValue('priya@example.com')
-  expect(screen.getByText('User')).toBeVisible()
+  expect(within(screen.getByRole('main')).getByText('User')).toBeVisible()
   await userEvent.click(screen.getByRole('button', { name: 'Log out' }))
   expect(session.get()).toBeNull()
 })

@@ -82,7 +82,9 @@ def make_approval(task_id, step_id, **changes):
 
 def test_every_table_exists(engine):
     assert set(inspect(engine).get_table_names(schema=SCHEMA)) == {
+        "admins",
         "alembic_version",
+        "auditors",
         "approvals",
         "artifacts",
         "audit_checkpoints",

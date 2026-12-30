@@ -1,5 +1,6 @@
 """Settings, read from environment variables or the `.env` file in the project root."""
 
+import re
 from pathlib import Path
 from typing import Literal, Self
 
@@ -20,6 +21,10 @@ class Settings(BaseSettings):
     # Application environment
     app_env: Literal["development", "production"] = "production"
     dev_auth_enabled: bool = False
+
+    # Only when the website has another address than the API. Comma-separated, for example
+    # https://sentinel.example.com
+    website_origins: str = ""
 
     # Authentication
     auth_jwks_url: str | None = None
@@ -84,6 +89,23 @@ class Settings(BaseSettings):
             raise ValueError("Set DATABASE_URL. Without it, production would lose all data")
 
         return self
+
+    @model_validator(mode="after")
+    def check_website_origins(self) -> Self:
+        for origin in self.website_origin_list:
+            if not re.fullmatch(r"https?://[\w.-]+(:\d+)?", origin):
+                raise ValueError(
+                    "WEBSITE_ORIGINS needs addresses like https://sentinel.example.com, "
+                    "separated by commas, without a path or *"
+                )
+            if self.app_env == "production" and not origin.startswith("https://"):
+                raise ValueError("WEBSITE_ORIGINS must start with https:// in production")
+        return self
+
+    @property
+    def website_origin_list(self) -> list[str]:
+        origins = (origin.strip().rstrip("/") for origin in self.website_origins.split(","))
+        return [origin for origin in origins if origin]
 
     @property
     def artifact_path(self) -> Path:

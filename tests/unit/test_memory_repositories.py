@@ -1,7 +1,12 @@
 from concurrent.futures import ThreadPoolExecutor
+from threading import Timer
 from uuid import uuid4
 
-from app.core.memory_repositories import InMemoryAuditRepository, InMemoryTaskRepository
+from app.core.memory_repositories import (
+    InMemoryAuditRepository,
+    InMemoryTaskRepository,
+    LocalFileStorage,
+)
 from app.core.repositories import ListPosition
 from app.schemas.common import utc_now
 from app.schemas.task import Task, TaskStatus
@@ -47,3 +52,14 @@ def test_paging_works_when_tasks_have_the_same_time():
     after = ListPosition(first[-1].created_at, first[-1].id)
     second = repository.list(owner_id, status=None, after=after, limit=2)
     assert {task.id for task in first + second} == ids
+
+
+def test_a_file_that_is_being_read_is_deleted_a_moment_later(tmp_path):
+    """Windows refuses to delete a file that is open."""
+    files, document_id = LocalFileStorage(tmp_path), uuid4()
+    files.save(document_id, b"hello")
+    with (tmp_path / str(document_id)).open("rb") as reading:
+        Timer(0.2, reading.close).start()
+        files.delete(document_id)
+    assert list(tmp_path.iterdir()) == []
+    files.delete(document_id)  # already gone

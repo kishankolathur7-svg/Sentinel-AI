@@ -44,6 +44,25 @@ test('explains when the API is not running', async () => {
   await expect(api.listTasks()).rejects.toMatchObject({ code: 'API_UNREACHABLE' })
 })
 
+test('a file is downloaded as it is, also when it is not JSON', async () => {
+  serverAnswers(200, 'month,total')
+  expect(await (await api.downloadDocument('1')).text()).toBe('month,total')
+})
+
+test('a download that fails says why', async () => {
+  serverAnswers(404, '{"error":{"code":"FILE_MISSING","message":"Gone","trace_id":"t"}}')
+  await expect(api.downloadDocument('1')).rejects.toMatchObject({ code: 'FILE_MISSING' })
+})
+
+test('deleting works although the answer is empty', async () => {
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValue(new Response(null, { status: 204 }))
+  await expect(api.deleteDocument('a/b')).resolves.toBeUndefined()
+  expect(fetch.mock.calls[0][0]).toBe('/api/v1/documents/a%2Fb')
+  expect(fetch.mock.calls[0][1]?.method).toBe('DELETE')
+})
+
 test('leaves unused audit filters out of the address', async () => {
   const fetch = serverAnswers(200, '{"items":[],"next_cursor":null}')
   await api.listAuditEvents({ type: 'task.created' })
