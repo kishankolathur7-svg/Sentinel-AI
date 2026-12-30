@@ -6,7 +6,7 @@ PostgreSQL versions can replace them in `create_app()` without changing any rout
 
 from __future__ import annotations  # because a method called `list` hides the type `list`
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import NamedTuple, Protocol
@@ -170,6 +170,8 @@ class ChunkRepository(Protocol):
 
 
 class AuditRepository(Protocol):
+    """Every event that is saved, here or by the other repositories, joins one hash chain."""
+
     def add(self, event: AuditEvent) -> None:
         """Events can only be added, never changed or deleted."""
         ...
@@ -194,6 +196,14 @@ class AuditRepository(Protocol):
         Only for callers whose role was checked. `created_from` is included, `created_to` is not.
         `search` is a complete id of a person, task or file, or a trace id.
         """
+        ...
+
+    def read_chain(self) -> Iterator[AuditEvent]:
+        """EVERY user's events of the hash chain, by their number. Only for checked roles."""
+        ...
+
+    def count_unprotected(self) -> int:
+        """Events from before the hash chain."""
         ...
 
     def count_blocked_requests(self, since: datetime) -> list[BlockedRequests]:

@@ -11,10 +11,18 @@ from fastapi.responses import StreamingResponse
 
 from app.api.dependencies import Repos
 from app.api.pagination import decode_cursor, encode_cursor
+from app.audit.hash_chain import check_chain
 from app.auth.dependencies import require_role
 from app.auth.models import Role
 from app.core.repositories import ListPosition
-from app.schemas.audit import AuditEvent, AuditEventPage, AuditOverview, Problem, ProblemKind
+from app.schemas.audit import (
+    AuditCheck,
+    AuditEvent,
+    AuditEventPage,
+    AuditOverview,
+    Problem,
+    ProblemKind,
+)
 from app.schemas.common import UtcDatetime
 
 router = APIRouter(
@@ -88,6 +96,25 @@ def list_audit_events(
     return AuditEventPage(items=items, next_cursor=next_cursor)
 
 
+@router.get("/verify")
+def verify_audit_log(
+    repos: Repos,
+    known_hash: Annotated[
+        str | None,
+        Query(
+            pattern=r"^[0-9a-f]{64}$",
+            description="A `last_hash` from an earlier check. It must still be in the log",
+        ),
+    ] = None,
+) -> AuditCheck:
+    """Was any event changed, removed or moved? Only for auditors and admins."""
+    return check_chain(
+        repos.audit.read_chain(),
+        unprotected=repos.audit.count_unprotected(),
+        known_hash=known_hash,
+    )
+
+
 @router.get(
     "/export",
     response_class=StreamingResponse,
@@ -154,8 +181,10 @@ def _csv_lines(events: Iterator[AuditEvent]) -> Iterator[str]:
     yield buffer.getvalue()
 
 
-def _safe_cell(value: str | None) -> str:
+def _safe_cell(value: str | int | None) -> str:
     """Excel runs a cell that starts with one of these signs as a formula, so add a quote."""
     if value is None:
         return ""
+    if isinstance(value, int):
+        return str(value)
     return f"'{value}" if value.startswith(("=", "+", "-", "@", "\t", "\r")) else value

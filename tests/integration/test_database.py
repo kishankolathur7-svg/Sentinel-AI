@@ -135,7 +135,7 @@ def test_a_task_is_never_saved_without_its_audit_events(app, engine):
 
     started = event("task.started", task)
     assert not repository.update(running, only_if=TaskStatus.FAILED, events=[started])
-    assert audit.list_for_task(task.id) == [created]
+    assert [event.id for event in audit.list_for_task(task.id)] == [created.id]
     assert repository.update(running, only_if=TaskStatus.QUEUED, events=[started])
     assert repository.get(task.id, owner_id) == running
     assert len(audit.list_for_task(task.id)) == 2

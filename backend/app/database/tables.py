@@ -90,6 +90,9 @@ audit_events = Table(
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("previous_hash", Text, nullable=True),
     Column("event_hash", Text, nullable=True),
+    # The place in the hash chain (app/audit/hash_chain.py). Null for events from before the chain.
+    Column("sequence", BigInteger, nullable=True),
+    Index("uq_audit_events_sequence", "sequence", unique=True),
     Index("ix_audit_events_created_at_id", "created_at", "id"),
     Index("ix_audit_events_task_id_created_at", "task_id", "created_at"),
 )

@@ -4,12 +4,13 @@ from __future__ import annotations  # because a method called `list` hides the t
 
 import time
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Lock
 from uuid import UUID
 
+from app.audit.hash_chain import START, ChainEnd, link_events
 from app.auth.models import Role
 from app.core.audit import PROBLEM_EVENTS, STOPPED_ANSWER, new_role_event, to_problem
 from app.core.repositories import IdempotencyConflictError, ListPosition, TaskSummary, as_uuid
@@ -230,12 +231,23 @@ class InMemoryChunkRepository:
 class InMemoryAuditRepository:
     def __init__(self) -> None:
         self._events: list[AuditEvent] = []
+        self._end: ChainEnd = START
+        self._lock = Lock()
 
     def add(self, event: AuditEvent) -> None:
-        self._events.append(event)
+        self.add_all([event])
 
     def add_all(self, events: Sequence[AuditEvent]) -> None:
-        self._events.extend(events)
+        with self._lock:
+            for event in link_events(events, self._end):
+                self._events.append(event)
+                self._end = ChainEnd(event.sequence, event.event_hash)
+
+    def read_chain(self) -> Iterator[AuditEvent]:
+        return iter(list(self._events))
+
+    def count_unprotected(self) -> int:
+        return 0
 
     def list_for_task(self, task_id: UUID) -> list[AuditEvent]:
         return [event for event in self._events if event.task_id == task_id]

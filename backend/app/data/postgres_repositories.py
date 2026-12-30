@@ -2,7 +2,7 @@
 
 from __future__ import annotations  # because a method called `list` hides the type `list`
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -24,6 +24,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 
+from app.audit.hash_chain import START, ChainEnd, link_events
 from app.auth.models import Role
 from app.core.audit import PROBLEM_EVENTS, STOPPED_ANSWER, new_role_event, to_problem
 from app.core.repositories import (
@@ -59,10 +60,28 @@ def _count_by(engine: Engine, value, *conditions) -> list[tuple]:
         return [(row[0], row[1]) for row in db.execute(query)]
 
 
+# Any fixed number works, as long as nothing else in this database uses it.
+_AUDIT_CHAIN_LOCK = 7_203_501
+_CHAIN_BATCH = 1000
+
+
 def _save_events(db: Connection, events: Sequence[AuditEvent]) -> None:
-    """The one place that writes audit events, always inside the transaction of the caller."""
-    if events:
-        db.execute(insert(audit_events), [event.model_dump() for event in events])
+    """The one place that writes audit events, always inside the transaction of the caller.
+
+    Call it last: until the transaction ends, every other writer of audit events waits. Otherwise
+    two events saved at the same moment would both follow the same event.
+    """
+    if not events:
+        return
+    db.execute(select(func.pg_advisory_xact_lock(_AUDIT_CHAIN_LOCK)))
+    last = db.execute(
+        select(audit_events.c.sequence, audit_events.c.event_hash)
+        .where(audit_events.c.sequence.is_not(None))
+        .order_by(audit_events.c.sequence.desc())
+        .limit(1)
+    ).one_or_none()
+    linked = link_events(events, ChainEnd(*last) if last else START)
+    db.execute(insert(audit_events), [event.model_dump() for event in linked])
 
 
 class PostgresDocumentRepository:
@@ -332,6 +351,28 @@ class PostgresAuditRepository:
         query = query.order_by(events.created_at.desc(), events.id.desc()).limit(limit)
         with self._engine.connect() as db:
             return [AuditEvent(**row) for row in db.execute(query).mappings()]
+
+    def read_chain(self) -> Iterator[AuditEvent]:
+        last = 0
+        while True:
+            query = (
+                select(audit_events)
+                .where(audit_events.c.sequence > last)
+                .order_by(audit_events.c.sequence)
+                .limit(_CHAIN_BATCH)
+            )
+            with self._engine.connect() as db:
+                rows = db.execute(query).mappings().all()
+            for row in rows:
+                yield AuditEvent(**row)
+            if len(rows) < _CHAIN_BATCH:
+                return
+            last = rows[-1]["sequence"]
+
+    def count_unprotected(self) -> int:
+        query = select(func.count()).where(audit_events.c.sequence.is_(None))
+        with self._engine.connect() as db:
+            return db.scalar(query)
 
     def count_blocked_requests(self, since: datetime) -> list[BlockedRequests]:
         events = audit_events.c
