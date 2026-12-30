@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { api, ApiError } from '../services/api'
 import type { Document, Task } from '../types/api'
@@ -18,7 +19,7 @@ beforeEach(() => {
   onCreated.mockReset()
   vi.spyOn(api, 'uploadDocument').mockResolvedValue({ id: 'doc-1' } as Document)
   vi.spyOn(api, 'createTask').mockResolvedValue(TASK)
-  render(<TaskForm onCreated={onCreated} />)
+  render(<TaskForm onCreated={onCreated} />, { wrapper: MemoryRouter })
 })
 
 test('uploads the file, then creates the task', async () => {
@@ -38,6 +39,8 @@ test('works with the keyboard only', async () => {
   await userEvent.tab()
   await userEvent.keyboard('Hello')
   expect(requestField()).toHaveValue('Hello')
+  await userEvent.tab()
+  expect(screen.getByRole('link', { name: 'the files you added before' })).toHaveFocus()
   await userEvent.tab()
   expect(fileField()).toHaveFocus()
   await userEvent.tab()

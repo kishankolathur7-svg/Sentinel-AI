@@ -73,11 +73,11 @@ test.each([
   serverHas([])
   vi.spyOn(api, 'getTask').mockResolvedValue(makeTask('7', 'QUEUED'))
   open(path)
-  const menu = screen.getByRole('navigation', { name: 'Main' })
+  const [menu] = screen.getAllByRole('banner')
   const current = within(menu)
     .getAllByRole('link')
     .filter((link) => link.getAttribute('aria-current') === 'page')
-  expect(current.map((link) => link.textContent)).toEqual([name])
+  expect(current.map((link) => link.textContent?.trim())).toEqual([name])
   expect(await screen.findByRole('heading', { level: 1 })).toBeVisible()
 })
 

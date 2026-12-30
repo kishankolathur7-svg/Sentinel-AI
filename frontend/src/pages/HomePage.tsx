@@ -6,8 +6,8 @@ import { LandingPage } from './LandingPage'
 /** The first page for each role, after login and at the address "/". */
 const FIRST_PAGE: Record<Role, string> = {
   user: '/tasks',
-  auditor: '/audit',
-  admin: '/audit',
+  auditor: '/dashboard',
+  admin: '/dashboard',
 }
 
 /** Visitors see the landing page. People who are logged in go straight to their work. */

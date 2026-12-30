@@ -6,9 +6,10 @@ uvicorn app.main:create_app --factory --app-dir backend --reload
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
 
-from app.api import audit, dev_login, documents, health, tasks
+from app.api import admin, audit, dev_login, documents, health, me, tasks
 from app.api.middleware import BodySizeLimitMiddleware, TraceIdMiddleware
 from app.auth.tokens import TokenService
 from app.core.config import Settings
@@ -17,6 +18,7 @@ from app.core.memory_repositories import (
     InMemoryAuditRepository,
     InMemoryChunkRepository,
     InMemoryDocumentRepository,
+    InMemoryPeopleRepository,
     InMemoryTaskRepository,
     LocalFileStorage,
 )
@@ -25,6 +27,7 @@ from app.data.postgres_repositories import (
     PostgresAuditRepository,
     PostgresChunkRepository,
     PostgresDocumentRepository,
+    PostgresPeopleRepository,
     PostgresTaskRepository,
 )
 from app.database.engine import make_engine
@@ -69,15 +72,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             tasks=PostgresTaskRepository(engine),
             chunks=PostgresChunkRepository(engine),
             audit=PostgresAuditRepository(engine),
+            people=PostgresPeopleRepository(engine),
             files=files,
         )
     else:
         audit_events = InMemoryAuditRepository()
+        memory_tasks = InMemoryTaskRepository(audit_events)
+        memory_chunks = InMemoryChunkRepository()
         app.state.repositories = Repositories(
-            documents=InMemoryDocumentRepository(),
-            tasks=InMemoryTaskRepository(audit_events),
-            chunks=InMemoryChunkRepository(),
+            documents=InMemoryDocumentRepository(memory_tasks, memory_chunks, audit_events),
+            tasks=memory_tasks,
+            chunks=memory_chunks,
             audit=audit_events,
+            people=InMemoryPeopleRepository(audit_events),
             files=files,
         )
 
@@ -100,9 +107,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.include_router(documents.router)
     api.include_router(tasks.router)
     api.include_router(audit.router)
+    api.include_router(admin.router)
+    api.include_router(me.router)
     if settings.dev_auth_enabled:
         api.include_router(dev_login.router)
     app.include_router(api)
 
     app.add_middleware(TraceIdMiddleware)
+    if settings.website_origin_list:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.website_origin_list,
+            allow_methods=["GET", "POST", "DELETE"],
+            allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
+            expose_headers=["X-Trace-Id"],
+        )
     return app

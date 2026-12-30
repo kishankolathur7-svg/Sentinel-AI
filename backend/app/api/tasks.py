@@ -56,7 +56,9 @@ def create_task(
         raise ApiError(
             422,
             "SAFETY_INPUT_BLOCKED",
-            "The request did not pass safety validation",
+            "A safety check stopped your request, so the AI did not see it. Remove private details "
+            "such as phone, card or ID numbers, and any text that tells the AI to ignore its "
+            "rules. Then try again.",
         )
 
     now = utc_now()

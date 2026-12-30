@@ -1,8 +1,16 @@
 import type {
+  AdminOverview,
   AuditEventPage,
+  AuditOverview,
   Document,
+  DocumentPage,
   ErrorDetail,
   Health,
+  MyCounts,
+  PersonPage,
+  Problem,
+  ProblemKind,
+  Role,
   Task,
   TaskCreate,
   TaskPage,
@@ -11,7 +19,8 @@ import type {
 import { getAccessToken, logOut } from './auth'
 import { session } from './session'
 
-const BASE = '/api/v1'
+/** Usually empty, because the website and the API share one address. See README.md. */
+const BASE = `${import.meta.env.VITE_API_URL ?? ''}/api/v1`
 
 /** Every failed call throws this, so pages handle all failures the same way. */
 export class ApiError extends Error {
@@ -27,7 +36,10 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** Sends the event "change" after something was added, changed or deleted on the server. */
+export const changes = new EventTarget()
+
+async function send(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers)
   let token: string | undefined
   try {
@@ -47,15 +59,41 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw unreachable(0)
   }
 
-  // Not JSON means a proxy answered instead of the API, usually because the API is not running.
-  const body = await response.json().catch(() => null)
-  if (response.ok && body !== null) return body as T
+  if (response.ok) {
+    if (init.method) changes.dispatchEvent(new Event('change'))
+    return response
+  }
 
   // Log out only if the token that failed is still the one in use.
   if (response.status === 401 && token && session.get()?.accessToken === token) {
     logOut('refused')
   }
+  const body = await readJson(response)
   throw body?.error ? new ApiError(response.status, body.error) : unreachable(response.status)
+}
+
+/** Not JSON means a proxy answered instead of the API, usually because the API is not running. */
+const readJson = (response: Response) => response.json().catch(() => null)
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await send(path, init)
+  const body = await readJson(response)
+  if (body === null) throw unreachable(response.status)
+  return body as T
+}
+
+export interface AuditFilters {
+  type?: string
+  /** A complete id of a person, task or file, or a trace id. */
+  search?: string
+  /** Times with a time zone. `from` is included, `to` is not. */
+  from?: string
+  to?: string
+}
+
+/** Leaves out what is not set. */
+function toQuery(options: object) {
+  return new URLSearchParams(Object.entries(options).filter(([, value]) => value))
 }
 
 function unreachable(status: number) {
@@ -76,30 +114,54 @@ function sendJson(body: unknown, headers: Record<string, string> = {}): RequestI
 export const api = {
   getHealth: () => call<Health>('/health'),
 
+  getMyCounts: () => call<MyCounts>('/me/counts'),
+
   uploadDocument(file: File) {
     const form = new FormData()
     form.append('file', file)
     return call<Document>('/documents', { method: 'POST', body: form })
   },
 
+  listDocuments: (options: { cursor?: string } = {}) =>
+    call<DocumentPage>(`/documents?${toQuery(options)}`),
+
   getDocument: (id: string) => call<Document>(`/documents/${encodeURIComponent(id)}`),
+
+  async downloadDocument(id: string) {
+    const response = await send(`/documents/${encodeURIComponent(id)}/file`)
+    return response.blob()
+  },
+
+  readDocumentAgain: (id: string) =>
+    call<Document>(`/documents/${encodeURIComponent(id)}/read`, { method: 'POST' }),
+
+  async deleteDocument(id: string) {
+    await send(`/documents/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
 
   createTask: (task: TaskCreate, idempotencyKey: string) =>
     call<Task>('/tasks', sendJson(task, { 'Idempotency-Key': idempotencyKey })),
 
-  listTasks(options: { status?: TaskStatus; cursor?: string } = {}) {
-    const query = new URLSearchParams()
-    if (options.status) query.set('status', options.status)
-    if (options.cursor) query.set('cursor', options.cursor)
-    return call<TaskPage>(`/tasks?${query}`)
-  },
+  listTasks: (options: { status?: TaskStatus; cursor?: string } = {}) =>
+    call<TaskPage>(`/tasks?${toQuery(options)}`),
 
   getTask: (id: string) => call<Task>(`/tasks/${encodeURIComponent(id)}`),
 
-  listAuditEvents(options: { type?: string; cursor?: string } = {}) {
-    const query = new URLSearchParams()
-    if (options.type) query.set('type', options.type)
-    if (options.cursor) query.set('cursor', options.cursor)
-    return call<AuditEventPage>(`/audit/events?${query}`)
+  listAuditEvents: (options: AuditFilters & { cursor?: string } = {}) =>
+    call<AuditEventPage>(`/audit/events?${toQuery(options)}`),
+
+  getAuditOverview: (from: string) => call<AuditOverview>(`/audit/overview?${toQuery({ from })}`),
+
+  listProblems: (options: { from: string; kind?: ProblemKind; limit?: number }) =>
+    call<Problem[]>(`/audit/problems?${toQuery(options)}`),
+
+  getAdminOverview: (from: string) => call<AdminOverview>(`/admin/overview?${toQuery({ from })}`),
+
+  listPeople: (options: { from: string; cursor?: string }) =>
+    call<PersonPage>(`/admin/people?${toQuery(options)}`),
+
+  /** The role "user" takes other roles away. */
+  async setRole(email: string, role: Role) {
+    await send('/admin/roles', sendJson({ email, role }))
   },
 }
