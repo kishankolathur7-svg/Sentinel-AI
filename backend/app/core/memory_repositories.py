@@ -12,7 +12,7 @@ from uuid import UUID
 
 from app.auth.models import Role
 from app.core.audit import PROBLEM_EVENTS, STOPPED_ANSWER, new_role_event, to_problem
-from app.core.repositories import IdempotencyConflictError, ListPosition, as_uuid
+from app.core.repositories import IdempotencyConflictError, ListPosition, TaskSummary, as_uuid
 from app.rag.contracts import ChunkRecord, StoredChunk
 from app.schemas.admin import LatestLogin, Person, WaitingRole
 from app.schemas.audit import AuditEvent, BlockedRequests, Problem, ProblemKind
@@ -146,6 +146,20 @@ class InMemoryTaskRepository:
         ]
         matches.sort(key=lambda task: (task.created_at, task.id), reverse=True)
         return matches[:limit]
+
+    def summarize(self, owner_id: UUID) -> TaskSummary:
+        with self._lock:
+            tasks = [task for task in self._tasks.values() if task.owner_id == owner_id]
+        counts = dict.fromkeys(TaskStatus, 0)
+        for task in tasks:
+            counts[task.status] += 1
+        durations = [
+            (task.completed_at - task.created_at).total_seconds()
+            for task in tasks
+            if task.completed_at
+        ]
+        average = sum(durations) / len(durations) if durations else None
+        return TaskSummary(counts, average, any(task.is_mock for task in tasks))
 
     def update(self, task: Task, *, only_if: TaskStatus, events: Sequence[AuditEvent] = ()) -> bool:
         with self._lock:

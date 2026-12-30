@@ -40,6 +40,16 @@ class ListPosition(NamedTuple):
     id: UUID
 
 
+class TaskSummary(NamedTuple):
+    """Totals of one owner's tasks."""
+
+    # Every status is present, also when its count is 0.
+    tasks_by_status: dict[TaskStatus, int]
+    # From created to completed. None when no task has finished yet.
+    average_duration_seconds: float | None
+    has_mock_tasks: bool
+
+
 class DocumentRepository(Protocol):
     def add(self, document: Document) -> None: ...
 
@@ -117,6 +127,8 @@ class TaskRepository(Protocol):
     ) -> list[Task]:
         """This owner's tasks, newest first (by created_at, then id), starting after `after`."""
         ...
+
+    def summarize(self, owner_id: UUID) -> TaskSummary: ...
 
     def update(self, task: Task, *, only_if: TaskStatus, events: Sequence[AuditEvent] = ()) -> bool:
         """Save the progress of a task and its audit events: all of them, or nothing.

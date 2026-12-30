@@ -31,6 +31,7 @@ from app.core.repositories import (
     ListPosition,
     NoLongerAdminError,
     OwnRoleError,
+    TaskSummary,
     as_uuid,
 )
 from app.database.tables import admins, audit_events, auditors, chunks, documents, tasks, users
@@ -193,6 +194,20 @@ class PostgresTaskRepository:
         query = query.order_by(tasks.c.created_at.desc(), tasks.c.id.desc()).limit(limit)
         with self._engine.connect() as db:
             return [Task(**row) for row in db.execute(query).mappings()]
+
+    def summarize(self, owner_id: UUID) -> TaskSummary:
+        seconds = func.extract("epoch", tasks.c.completed_at - tasks.c.created_at)
+        mine = tasks.c.owner_id == owner_id
+        by_status = select(tasks.c.status, func.count()).where(mine).group_by(tasks.c.status)
+        totals = select(func.avg(seconds), func.bool_or(tasks.c.is_mock)).where(mine)
+        with self._engine.connect() as db:
+            counts = dict.fromkeys(TaskStatus, 0)
+            for status, count in db.execute(by_status):
+                counts[TaskStatus(status)] = count
+            average, has_mock_tasks = db.execute(totals).one()
+        return TaskSummary(
+            counts, None if average is None else float(average), bool(has_mock_tasks)
+        )
 
     def update(self, task: Task, *, only_if: TaskStatus, events: Sequence[AuditEvent] = ()) -> bool:
         values = task.model_dump(
