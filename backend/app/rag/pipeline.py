@@ -9,8 +9,9 @@ def retrieve_relevant_chunks(
     embedder: Embedder,
     candidates: list[tuple[RetrievedChunk, list[float]]],
     limit: int = 5,
+    min_score: float = 0.0,
 ) -> list[RetrievedChunk]:
-    """Embed a query and rank the available document chunks."""
+    """Embed a query and rank chunks above the minimum similarity score."""
 
     if not query.strip():
         raise ValueError("Query cannot be empty")
@@ -21,4 +22,5 @@ def retrieve_relevant_chunks(
         query_embedding.vector,
         candidates,
         limit=limit,
+        min_score=min_score,
     )

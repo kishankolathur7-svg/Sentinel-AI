@@ -79,3 +79,45 @@ def test_rank_chunks_rejects_zero_vectors():
 
     with pytest.raises(ValueError, match="Zero vectors"):
         rank_chunks([1.0, 0.0, 0.0], candidates)
+
+
+def test_rank_chunks_applies_similarity_threshold():
+    candidates = [
+        (make_chunk("Strong match"), [0.95, 0.0, 0.0]),
+        (make_chunk("Weak match"), [0.5, 0.866, 0.0]),
+    ]
+
+    results = rank_chunks(
+        [1.0, 0.0, 0.0],
+        candidates,
+        min_score=0.7,
+    )
+
+    assert len(results) == 1
+    assert results[0].text == "Strong match"
+
+
+def test_rank_chunks_accepts_score_equal_to_threshold():
+    candidates = [
+        (make_chunk("Matching chunk"), [0.8, 0.6, 0.0]),
+    ]
+
+    results = rank_chunks(
+        [1.0, 0.0, 0.0],
+        candidates,
+        min_score=0.8,
+    )
+
+    assert len(results) == 1
+
+
+def test_rank_chunks_rejects_invalid_similarity_threshold():
+    with pytest.raises(
+        ValueError,
+        match="Minimum similarity score must be between 0 and 1",
+    ):
+        rank_chunks(
+            [1.0, 0.0],
+            [],
+            min_score=1.5,
+        )

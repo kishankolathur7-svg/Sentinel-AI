@@ -1,3 +1,5 @@
+import math
+
 import pytest
 
 from app.rag.vector_basics import (
@@ -56,4 +58,22 @@ def test_cosine_similarity_rejects_different_dimensions():
         calculate_cosine_similarity(
             [1.0, 2.0],
             [1.0],
+        )
+
+
+@pytest.mark.parametrize("invalid_value", [math.nan, math.inf, -math.inf])
+def test_cosine_similarity_rejects_invalid_values(invalid_value):
+    with pytest.raises(ValueError, match="finite values"):
+        calculate_cosine_similarity(
+            [1.0, invalid_value],
+            [1.0, 2.0],
+        )
+
+
+@pytest.mark.parametrize("invalid_value", [math.nan, math.inf, -math.inf])
+def test_dot_product_rejects_invalid_values(invalid_value):
+    with pytest.raises(ValueError, match="finite values"):
+        calculate_dot_product(
+            [1.0, invalid_value],
+            [1.0, 2.0],
         )

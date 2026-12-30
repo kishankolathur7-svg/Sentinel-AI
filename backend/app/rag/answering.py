@@ -9,11 +9,25 @@ def answer_with_context(
     chunks: list[RetrievedChunk],
     llm: LLMGateway,
 ) -> LLMResponse:
-    """Build a grounded prompt and send it to the language model."""
+    """Generate a grounded answer using retrieved document context."""
+
+    if not query.strip():
+        raise ValueError("Query cannot be empty")
+
+    if not chunks:
+        raise ValueError("At least one context chunk is required")
+
+    if not any(chunk.text.strip() for chunk in chunks):
+        raise ValueError("Retrieved context cannot be empty")
 
     prompt = build_rag_prompt(
         query=query,
         chunks=chunks,
     )
 
-    return llm.generate(prompt)
+    response = llm.generate(prompt)
+
+    if not response.text.strip():
+        raise ValueError("LLM returned an empty answer")
+
+    return response
