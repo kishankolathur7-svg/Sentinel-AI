@@ -72,16 +72,30 @@ def run_safe_rag_workflow(
         block("output")
     if not evaluate_grounding(answer.text, chunks).passed:
         block("grounding")
-    scores: dict[UUID, float] = {}
+    sources_by_document: dict[UUID, RAGSource] = {}
+
     for chunk in chunks:
-        if evaluate_grounding(answer.text, [chunk]).passed:
-            scores[chunk.document_id] = max(
-                scores.get(chunk.document_id, 0),
-                chunk.score,
+        if not evaluate_grounding(answer.text, [chunk]).passed:
+            continue
+
+        existing = sources_by_document.get(chunk.document_id)
+
+        if existing is None or chunk.score > existing.score:
+            sources_by_document[chunk.document_id] = RAGSource(
+                document_id=chunk.document_id,
+                score=chunk.score,
+                chunk_text=chunk.text,
             )
-    if not scores:
+
+    if not sources_by_document:
         block("grounding")
-    audit("safety.rag_passed", {"source_count": len(scores)})
+
+    audit(
+        "safety.rag_passed",
+        {"source_count": len(sources_by_document)},
+    )
+
     return RAGResult(
-        answer=answer, sources=[RAGSource(document_id=k, score=v) for k, v in scores.items()]
+        answer=answer,
+        sources=list(sources_by_document.values()),
     )
