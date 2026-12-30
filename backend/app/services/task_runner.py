@@ -15,7 +15,7 @@ from app.schemas.common import utc_now
 from app.schemas.error import ErrorDetail
 from app.schemas.task import Task, TaskAnswer, TaskStatus
 from app.services.ai import interrupted
-from app.services.errors import WorkError
+from app.services.errors import SERVER_PROBLEM, WorkError, file_deleted
 
 logger = logging.getLogger("sentinel")
 
@@ -57,13 +57,15 @@ class TaskRunner:
                 if task.document_id
                 else None
             )
+            if task.document_id and document is None:
+                raise file_deleted()  # without this, it would use the person's other files
             result = self._agent.run(task, document)
             verdict = self._evaluator.evaluate(task, _written_by_the_ai(result))
         except WorkError as exc:
             self._fail(task, exc)
         except Exception:
             logger.exception("The agent crashed, trace_id=%s", task.trace_id)
-            self._fail(task, WorkError("INTERNAL_ERROR", "Something went wrong on the server"))
+            self._fail(task, WorkError("INTERNAL_ERROR", SERVER_PROBLEM))
         else:
             if verdict.passed:
                 self._change(task, TaskStatus.SUCCEEDED, result=result)
@@ -74,7 +76,9 @@ class TaskRunner:
         """Only auditors learn which rule matched, and nobody gets to see the answer."""
         blocked = self._event(task, "safety.output_blocked", {"violations": reasons})
         reason = WorkError(
-            "OUTPUT_BLOCKED", "The answer did not pass the safety check, so it is not shown."
+            "OUTPUT_BLOCKED",
+            "A safety check stopped this answer, because it may contain private details such as "
+            "email addresses, phone numbers or card numbers. Ask for a summary or a total instead.",
         )
         self._fail(task, reason, blocked)
 

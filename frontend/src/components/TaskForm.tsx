@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
 import { api } from '../services/api'
 import type { Document, Task } from '../types/api'
 import { ErrorMessage } from './Feedback'
@@ -103,7 +104,7 @@ export function TaskForm({ onCreated }: { onCreated: (task: Task) => void }) {
           </label>
           <p id="file-hint" className="hint">
             CSV, PDF or TXT, up to 10 MB. The AI answers only from your own files. Without a new one,
-            it looks in the files you added before.
+            it looks in <Link to="/files">the files you added before</Link>.
           </p>
           <input
             ref={fileInput}

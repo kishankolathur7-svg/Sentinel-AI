@@ -19,6 +19,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 
@@ -41,8 +42,12 @@ documents = Table(
     Column("content_type", Text, nullable=False),
     Column("size_bytes", BigInteger, nullable=False),
     Column("sha256", Text, nullable=False),
+    # The default is for servers that still run older code.
+    Column("status", Text, nullable=False, server_default="UNREAD"),
+    _json("error", nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
-    Index("ix_documents_owner_id", "owner_id"),
+    CheckConstraint("status IN ('UNREAD', 'READY', 'FAILED')", name="ck_documents_status"),
+    Index("ix_documents_owner_id_created_at_id", "owner_id", "created_at", "id"),
 )
 
 tasks = Table(
@@ -101,7 +106,7 @@ def _task_id(table: str, **options) -> Column:
 
 # P1: everyone who made an account. The database copies them from Supabase's `auth.users` at every
 # login (migration 0003), so changes made here are overwritten. `id` is the `sub` claim of the login
-# token. To change a role, see README.md.
+# token. The tables `admins` and `auditors` decide the role.
 users = Table(
     "users",
     metadata,
@@ -114,6 +119,20 @@ users = Table(
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("last_login_at", DateTime(timezone=True), nullable=True),
     CheckConstraint("role IN ('user', 'auditor', 'admin')", name="ck_users_role"),
+)
+
+# P1: the emails of people with more rights, from the admin dashboard or written by hand in
+# Supabase. The database puts the role into their login (migration 0007). People can be added
+# before they have an account.
+admins, auditors = (
+    Table(
+        name,
+        metadata,
+        Column("email", Text, primary_key=True),
+        Column("added_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+        CheckConstraint("email LIKE '%_@_%'", name=f"ck_{name}_is_an_email"),
+    )
+    for name in ("admins", "auditors")
 )
 
 # P2 and P3: pieces of a document for search. The embedding is a plain list of numbers, because its

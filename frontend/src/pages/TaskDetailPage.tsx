@@ -8,6 +8,7 @@ import { STATUS_LABELS } from '../components/StatusLine'
 import { Stop } from '../components/Stop'
 import { useLoad } from '../hooks/useLoad'
 import { api } from '../services/api'
+import { formatSize } from '../services/files'
 import type { Task, TaskAnswer, TaskStatus } from '../types/api'
 
 const HEADING_LENGTH = 80
@@ -95,7 +96,7 @@ function TaskDetails({ task, refreshing, onRefresh }: DetailsProps) {
             </Row>
           )}
           <Row label="File">
-            {task.document_id ? <DocumentName id={task.document_id} /> : 'No file'}
+            {task.document_id ? <DocumentName id={task.document_id} /> : 'No file, or it was deleted'}
           </Row>
           <Row label="Created">
             <DateTime value={task.created_at} />
@@ -222,12 +223,6 @@ function DocumentName({ id }: { id: string }) {
       {filename} ({formatSize(size_bytes)})
     </span>
   )
-}
-
-function formatSize(bytes: number) {
-  if (bytes < 1024) return `${bytes} bytes`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {

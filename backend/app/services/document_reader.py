@@ -9,9 +9,11 @@ from app.core.audit import new_audit_event
 from app.core.repositories import Repositories
 from app.rag.contracts import ChunkRecord
 from app.rag.document_processing import process_document
-from app.schemas.document import ContentType, Document
+from app.schemas.audit import AuditEvent
+from app.schemas.document import ContentType, Document, DocumentStatus
+from app.schemas.error import ErrorDetail
 from app.services.ai import AI
-from app.services.errors import WorkError
+from app.services.errors import SERVER_PROBLEM, WorkError, file_deleted
 
 logger = logging.getLogger("sentinel")
 
@@ -37,12 +39,18 @@ class DocumentReader:
     def _read(self, document: Document, trace_id: str) -> None:
         try:
             count = self._save_chunks(document)
-            self._record("document.processed", document, trace_id, {"chunks": count})
+            done = self._event("document.processed", document, trace_id, {"chunks": count})
+            if not self._repos.documents.set_status(
+                document.id, DocumentStatus.READY, events=[done]
+            ):
+                self._repos.chunks.replace(document, [])  # nothing of a deleted file may stay
+                raise file_deleted()
         except WorkError as exc:
-            self._record("document.failed", document, trace_id, {"code": exc.code})
+            self._fail(document, trace_id, exc)
             raise
         except Exception:
             logger.exception("Reading a file failed, trace_id=%s", trace_id)
+            self._fail(document, trace_id, WorkError("INTERNAL_ERROR", SERVER_PROBLEM))
             raise
         finally:
             with self._lock:
@@ -81,15 +89,25 @@ class DocumentReader:
         )
         return len(processed)
 
-    def _record(self, event_type: str, document: Document, trace_id: str, details: dict) -> None:
-        self._repos.audit.add(
-            new_audit_event(
-                event_type,
-                actor_id=None,
-                trace_id=trace_id,
-                document_id=document.id,
-                details=details,
-            )
+    def _fail(self, document: Document, trace_id: str, reason: WorkError) -> None:
+        error = ErrorDetail(
+            code=reason.code,
+            message=reason.message,
+            trace_id=trace_id,
+            retryable=reason.retryable,
+        )
+        event = self._event("document.failed", document, trace_id, {"code": reason.code})
+        self._repos.documents.set_status(document.id, DocumentStatus.FAILED, error, events=[event])
+
+    def _event(
+        self, event_type: str, document: Document, trace_id: str, details: dict
+    ) -> AuditEvent:
+        return new_audit_event(
+            event_type,
+            actor_id=None,
+            trace_id=trace_id,
+            document_id=document.id,
+            details=details,
         )
 
 
