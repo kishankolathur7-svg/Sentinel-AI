@@ -1,4 +1,5 @@
 import json
+import ssl
 from urllib.error import HTTPError, URLError
 
 from app.core.interfaces import LLMGateway, LLMResponse
@@ -74,7 +75,12 @@ def map_provider_error(error: Exception) -> SentinelError:
     if isinstance(cause, TimeoutError):
         return OperationTimeoutError()
 
+    if isinstance(cause, ssl.SSLError):
+        return ProviderRequestError()
+
     if isinstance(cause, URLError):
+        if isinstance(cause.reason, ssl.SSLError):
+            return ProviderRequestError()
         if isinstance(cause.reason, TimeoutError):
             return OperationTimeoutError()
 
