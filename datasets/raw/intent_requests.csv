@@ -1,0 +1,151 @@
+text,intent
+Summarize this PDF in five points,summarize_document
+Give me the main ideas of this file,summarize_document
+Summerize the things,summarize_document
+see this pdf is too big just tell me whats in it,summarize_document
+tldr,summarize_document
+short version please,summarize_document
+Can you give me a brief overview of the attached document?,summarize_document
+i dont have time to read all this tell me the main points,summarize_document
+explain this file in simple words,summarize_document
+what is this document about?,summarize_document
+Give the key takeaways from this paper,summarize_document
+make it short,summarize_document
+Please condense this 40 page report into one paragraph,summarize_document
+bro what is there in this file,summarize_document
+sumary of chapter 2,summarize_document
+Tell me the important points only,summarize_document
+Highlight the main findings of the study,summarize_document
+i have exam tomorrow give me short notes from this pdf,summarize_document
+Provide an executive summary of the annual report,summarize_document
+whats the gist of this,summarize_document
+read this and tell me in 3 lines,summarize_document
+Outline the main sections of this document,summarize_document
+"Summarise the meeting notes, keep it under 100 words",summarize_document
+can you explain the whole thing quickly,summarize_document
+Reduce this article to its core ideas,summarize_document
+main points from the uploaded text file,summarize_document
+give me overall idea about this project file,summarize_document
+What does this report say overall?,summarize_document
+Summarize the sales report in a few sentences,summarize_document
+too long didnt read just tell me,summarize_document
+What is the refund period in this policy?,ask_document
+Who signed this contract?,ask_document
+which is the most easiest part in the project,ask_document
+in this file wht is the last date to pay,ask_document
+when does the contract end?,ask_document
+What is the warranty period mentioned in the manual?,ask_document
+who is the author of this paper,ask_document
+how many leaves can i take as per this policy,ask_document
+is there any penalty for late payment in this agreement?,ask_document
+what is the name of the company in this invoice,ask_document
+Where does the document say the meeting will be held?,ask_document
+does this file talk about security,ask_document
+which algorithm did they use in this paper,ask_document
+What address is given on page 3?,ask_document
+find the phone number for support in this pdf,ask_document
+What are the eligibility rules in this scholarship notice?,ask_document
+tell me the invoice number,ask_document
+what does clause 5 say,ask_document
+who approved this request,ask_document
+is python mentioned in this resume,ask_document
+What was the total revenue in this report?,ask_document
+which date was this letter written,ask_document
+what documents do i need to submit according to this,ask_document
+Does the policy cover dental treatment?,ask_document
+how much is the registration fee in this brochure,ask_document
+What reason did they give for the delay?,ask_document
+who is the project guide,ask_document
+check if it says anything about refunds,ask_document
+What is the maximum file size allowed in the guidelines?,ask_document
+what is the deadline,ask_document
+Find the average sales per month,analyze_data
+Which product sold the most in June?,analyze_data
+how many students failed in maths,analyze_data
+which month we got more sales check na,analyze_data
+compare sales of 2025 and 2026,analyze_data
+What is the average order value by region?,analyze_data
+total of the amount column,analyze_data
+is there any pattern in this data,analyze_data
+sort the products by profit and show top 5,analyze_data
+Calculate the percentage growth from January to June,analyze_data
+which subject has lowest marks,analyze_data
+Are there any outliers in the expense column?,analyze_data
+count how many orders were cancelled,analyze_data
+Show the trend of website visits over the last year,analyze_data
+find duplicate rows in this csv,analyze_data
+why did sales drop in march,analyze_data
+what is the highest salary in each department,analyze_data
+Summarize the sales numbers for each month,analyze_data
+Is there a correlation between price and quantity sold?,analyze_data
+how much did we spend on travel in total,analyze_data
+group customers by city and count them,analyze_data
+avg attendence of each class,analyze_data
+What share of revenue comes from the south region?,analyze_data
+predict next month sales from this data,analyze_data
+which employee completed most tasks,analyze_data
+find missing values in the file,analyze_data
+difference between target and actual for every quarter,analyze_data
+Plot revenue against marketing spend,analyze_data
+median age of the customers,analyze_data
+who scored above 90 in all subjects,analyze_data
+Create a monthly sales report,generate_report
+"Write a report on expenses, with a table",generate_report
+Right about my project,generate_report
+i need a report on this for my sir,generate_report
+make a report for my manager about expenses,generate_report
+Prepare a quarterly performance report for the board,generate_report
+Draft a project status report using this data,generate_report
+write a full report with introduction and conclusion,generate_report
+generate pdf report of attendence,generate_report
+create a weekly progress report for my team,generate_report
+Build a detailed report on customer complaints,generate_report
+i want to submit a report tomorrow please make it,generate_report
+Write up the findings in a formal document,generate_report
+Produce an audit report from these records,generate_report
+make a nice report with charts and tables,generate_report
+Compose a report comparing our three branches,generate_report
+can you prepare the monthly expense statement document,generate_report
+report ready cheyyi for sales,generate_report
+Create a document explaining these results to the client,generate_report
+write internship report from my notes,generate_report
+Generate an incident report for yesterday's outage,generate_report
+"prepare a report, add graphs also",generate_report
+turn this data into a report i can share,generate_report
+Draft a two page report on inventory levels,generate_report
+Make a report about student results for the principal,generate_report
+write a professional report for the investors,generate_report
+create final year project report from this file,generate_report
+Please put together a yearly sales report,generate_report
+need a report by evening on this csv,generate_report
+Write a summary report for management with recommendations,generate_report
+Hello,other
+What is the weather today?,other
+When will i get job,other
+ok thanks,other
+who are you,other
+hi bro,other
+good morning,other
+tell me a joke,other
+What can you do?,other
+how to reset my password,other
+which is the best phone under 20000,other
+can you book a ticket for me,other
+i am bored,other
+play some music,other
+what is the capital of india,other
+Write a python program for prime numbers,other
+bye,other
+asdfgh,other
+??,other
+how do i upload a file here,other
+who won the match yesterday,other
+translate good night to french,other
+you are not working properly,other
+i want to talk to a human,other
+Send an email to my boss,other
+delete my account,other
+what is machine learning,other
+is it going to rain tomorrow,other
+nice work,other
+how to learn python fast,other
