@@ -8,10 +8,14 @@ from app.evaluation.grounding_evaluator import evaluate_grounding
 from app.rag.answering import answer_with_context
 from app.rag.pipeline import retrieve_relevant_chunks
 from app.rag.results import RAGResult, RAGSource
+from app.reliability.bounded_embedding import (
+    BoundedEmbedder,
+    ExecutionDeadline,
+)
 from app.reliability.exceptions import SentinelError
-from app.reliability.reliable_embedder import ReliableEmbedder
 from app.reliability.reliable_llm import ReliableLLMGateway
-from app.safety.context_validator import context_validator
+from app.reliability.retry import RetryConfig
+from app.safety.advanced_context import validate_advanced_context
 from app.safety.safety_pipeline import safety_pipeline
 
 
@@ -31,6 +35,8 @@ def run_safe_rag_workflow(
     limit: int = 5,
 ) -> RAGResult:
     # Audit callback must persist metadata using trusted actor/task/trace context.
+    deadline = ExecutionDeadline(120.0)
+
     def block(stage: str):
         audit("safety.rag_blocked", {"stage": stage})
         raise RAGSafetyError()
@@ -40,11 +46,23 @@ def run_safe_rag_workflow(
     if any(chunk.document_id not in authorized_document_ids for chunk, _ in candidates):
         block("authorization")
     try:
-        chunks = retrieve_relevant_chunks(query, ReliableEmbedder(embedder), candidates, limit)
-        if not context_validator.validate_context(chunks).allowed:
+        chunks = retrieve_relevant_chunks(
+            query,
+            BoundedEmbedder(
+                embedder,
+                enable_retry=True,
+                config=RetryConfig(max_attempts=3),
+                deadline=deadline,
+            ),
+            candidates,
+            limit,
+        )
+        if not validate_advanced_context(chunks).allowed:
             block("context")
         gateway = llm if isinstance(llm, ReliableLLMGateway) else ReliableLLMGateway(llm)
+        deadline.check()
         answer = answer_with_context(query, chunks, gateway)
+        deadline.check()
     except RAGSafetyError:
         raise
     except SentinelError as error:
