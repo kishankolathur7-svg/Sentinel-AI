@@ -3,35 +3,59 @@
 uvicorn app.main:create_app --factory --app-dir backend --reload
 """
 
+from contextlib import asynccontextmanager
+
 from fastapi import APIRouter, FastAPI
+from starlette.concurrency import run_in_threadpool
 
 from app.api import audit, dev_login, documents, health, tasks
-from app.api.dependencies import Repositories
 from app.api.middleware import BodySizeLimitMiddleware, TraceIdMiddleware
 from app.auth.tokens import TokenService
 from app.core.config import Settings
 from app.core.errors import add_error_handlers
 from app.core.memory_repositories import (
     InMemoryAuditRepository,
+    InMemoryChunkRepository,
     InMemoryDocumentRepository,
     InMemoryTaskRepository,
     LocalFileStorage,
 )
+from app.core.repositories import Repositories
 from app.data.postgres_repositories import (
     PostgresAuditRepository,
+    PostgresChunkRepository,
     PostgresDocumentRepository,
     PostgresTaskRepository,
 )
 from app.database.engine import make_engine
+from app.evaluation.output_evaluator import SentinelOutputEvaluator
 from app.schemas.error import ErrorResponse
+from app.services.ai import make_ai
+from app.services.document_reader import DocumentReader
+from app.services.file_answers import FileAnswers
+from app.services.task_runner import TaskRunner
 
 # The file limit plus a little room for the form data around the file.
 MAX_BODY_BYTES = documents.MAX_FILE_BYTES + 64 * 1024
 
 
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    app.state.task_runner.clean_up()
+    yield
+    await run_in_threadpool(stop_background_work, app)
+
+
+def stop_background_work(app: FastAPI) -> None:
+    """Running tasks end at their next question to the AI, and say that they were interrupted."""
+    app.state.ai.stopping.set()
+    app.state.task_runner.stop()  # first, because tasks can wait for a file to be read
+    app.state.document_reader.stop()
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
-    app = FastAPI(title="Sentinel AI", version="0.1.0")
+    app = FastAPI(title="Sentinel AI", version="0.1.0", lifespan=_lifespan)
 
     app.state.settings = settings
     app.state.tokens = TokenService(settings)
@@ -43,16 +67,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.repositories = Repositories(
             documents=PostgresDocumentRepository(engine),
             tasks=PostgresTaskRepository(engine),
+            chunks=PostgresChunkRepository(engine),
             audit=PostgresAuditRepository(engine),
             files=files,
         )
     else:
+        audit_events = InMemoryAuditRepository()
         app.state.repositories = Repositories(
             documents=InMemoryDocumentRepository(),
-            tasks=InMemoryTaskRepository(),
-            audit=InMemoryAuditRepository(),
+            tasks=InMemoryTaskRepository(audit_events),
+            chunks=InMemoryChunkRepository(),
+            audit=audit_events,
             files=files,
         )
+
+    repositories = app.state.repositories
+    app.state.ai = ai = make_ai(settings)
+    app.state.document_reader = reader = DocumentReader(repositories, ai)
+    app.state.task_runner = TaskRunner(
+        repositories, FileAnswers(repositories, ai, reader), SentinelOutputEvaluator()
+    )
 
     # The last one added runs first.
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=MAX_BODY_BYTES)

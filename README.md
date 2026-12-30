@@ -3,8 +3,9 @@
 An AI agent with audit logs. A user uploads a file and types a request. The system plans the work,
 checks policy before every tool, and records each step.
 
-**Week 1 status:** the foundation only. There is no AI yet. Tasks are saved as **mock** tasks and
-stay "Queued", because the worker is not built. Tasks, file details and audit events are saved in
+**Status:** a task is answered from the person's own files. Without an AI model in `.env`, the answer
+is a pretend one with the label **Mock** (see "Connect a real AI"). Planning, policy checks and
+approvals are not built yet. Tasks, file details and audit events are saved in
 PostgreSQL. Without a database they are kept in memory and disappear when the API restarts.
 
 ## Start it with Docker (easiest)
@@ -65,7 +66,8 @@ The first time takes a few minutes. Then open:
 
 1. Select **Log in**, then use Google, GitHub or your email.
 2. Select **New task**, type a question, choose a CSV file and select **Start the task**.
-3. You see the task with the status **Queued** and the label **Mock**.
+3. After a few seconds you see the status **Finished**, an answer and the name of your file. The
+   label **Mock** means that no real AI is connected.
 4. Copy the page address, log out, log in with another account and open that address. You see
    "Task not found".
 
@@ -177,6 +179,17 @@ update auth.users
 set raw_app_meta_data = raw_app_meta_data || '{"role": "auditor"}'
 where email = 'person@example.com';
 ```
+
+## Connect a real AI
+
+Without this, everything works with a pretend AI. Choose one, fill in these lines in `.env`, then
+restart the API. Files that were added before are read again by the new AI when they are needed.
+
+- **Ollama** is free and runs on your own computer. Install [Ollama](https://ollama.com/download),
+  download both models with `ollama pull`, then set `LLM_PROVIDER=ollama`, `LLM_MODEL=qwen3:4b` and
+  `EMBEDDING_MODEL=nomic-embed-text`.
+- **OpenAI** costs money, and the text of the files is sent to OpenAI. Set `LLM_PROVIDER=openai`,
+  `LLM_API_KEY`, `LLM_MODEL=gpt-4.1-mini` and `EMBEDDING_MODEL=text-embedding-3-small`.
 
 ## Run the checks
 

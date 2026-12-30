@@ -3,6 +3,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from app.main import stop_background_work
 from app.schemas.audit import AuditEvent
 
 START = datetime(2026, 1, 31, 9, 0, tzinfo=UTC)
@@ -48,40 +49,45 @@ def list_ids(client, auditor):
 
 @pytest.mark.parametrize("reader", ["auditor", "admin"])
 def test_auditors_and_admins_see_what_other_users_did(
-    client, login, alice, upload, create_task, reader
+    app, client, login, alice, upload, create_task, finished, reader
 ):
     document_id = upload(alice).json()["id"]
-    task = create_task(alice, document_id=document_id).json()
+    task = finished(alice, create_task(alice, document_id=document_id))
+    stop_background_work(app)  # so that the last event is saved
 
     response = client.get("audit/events", headers=login(reader))
     assert response.status_code == 200
     events = {event["event_type"]: event for event in response.json()["items"]}
-    assert set(events) == {"document.uploaded", "task.created", "safety.input_passed"}
+    assert set(events) == {
+        "document.uploaded",
+        "document.processed",
+        "task.created",
+        "safety.input_passed",
+        "task.started",
+        "task.succeeded",
+    }
     assert events["document.uploaded"]["document_id"] == document_id
     assert events["task.created"]["task_id"] == task["id"]
     assert events["task.created"]["actor_id"] == task["owner_id"]
 
 
-def test_the_request_text_is_not_in_the_audit_log(client, auditor, alice, create_task):
+def test_the_request_text_is_not_in_the_audit_log(
+    app, client, auditor, alice, create_task, finished
+):
     private_request = "my private question"
-
-    create_task(alice, request=private_request)
+    finished(alice, create_task(alice, request=private_request))
+    stop_background_work(app)  # so that the last event is saved
 
     response = client.get("audit/events", headers=auditor)
 
     assert response.status_code == 200
-
-    events = response.json()["items"]
-
-    assert len(events) == 2
-
-    assert {event["event_type"] for event in events} == {
+    assert {event["event_type"] for event in response.json()["items"]} == {
         "task.created",
         "safety.input_passed",
+        "task.started",
+        "task.failed",  # it has no file
     }
-
-    for event in events:
-        assert private_request not in str(event)
+    assert private_request not in response.text
 
 
 def test_normal_users_are_refused(client, alice, assert_error):
