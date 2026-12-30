@@ -102,7 +102,8 @@ export function TaskForm({ onCreated }: { onCreated: (task: Task) => void }) {
             Add a file, if it helps
           </label>
           <p id="file-hint" className="hint">
-            CSV, PDF or TXT, up to 10 MB
+            CSV, PDF or TXT, up to 10 MB. The AI answers only from your own files. Without a new one,
+            it looks in the files you added before.
           </p>
           <input
             ref={fileInput}

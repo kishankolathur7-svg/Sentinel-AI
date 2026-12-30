@@ -10,6 +10,7 @@ from sqlalchemy import (
     CheckConstraint,
     Column,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -88,8 +89,9 @@ audit_events = Table(
     Index("ix_audit_events_task_id_created_at", "task_id", "created_at"),
 )
 
-# --- Tables for work that is not built yet, from section 14 of the handbook ---
-# Nothing reads or writes them today. The owner of each part may still change them.
+# --- Tables from section 14 of the handbook ---
+# The API uses `users` and `chunks`. Nothing reads or writes the others today. The owner of each
+# part may still change them.
 
 
 def _task_id(table: str, **options) -> Column:
@@ -114,8 +116,8 @@ users = Table(
     CheckConstraint("role IN ('user', 'auditor', 'admin')", name="ck_users_role"),
 )
 
-# P2 and P3: pieces of a document for search. The embedding column comes in a later migration,
-# because its size depends on the embedding model, which is not chosen yet.
+# P2 and P3: pieces of a document for search. The embedding is a plain list of numbers, because its
+# length depends on the model, which is not chosen yet. Then P3 can change it to a pgvector column.
 chunks = Table(
     "chunks",
     metadata,
@@ -130,6 +132,7 @@ chunks = Table(
     Column("page", Integer, nullable=True),
     Column("text", Text, nullable=False),
     Column("embedding_model", Text, nullable=False),
+    Column("embedding", ARRAY(Float), nullable=False),
     UniqueConstraint(
         "document_id", "ordinal", "embedding_model", name="uq_chunks_document_ordinal_model"
     ),

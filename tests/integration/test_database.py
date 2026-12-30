@@ -9,10 +9,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
-from app.api.dependencies import new_audit_event
+from app.core.audit import new_audit_event
 from app.core.config import Settings
 from app.data.postgres_repositories import PostgresTaskRepository
-from app.main import create_app
+from app.main import create_app, stop_background_work
 from app.schemas.common import utc_now
 from app.schemas.error import ErrorDetail
 from app.schemas.task import Task, TaskStatus
@@ -54,9 +54,12 @@ def engine(app):
     return app.state.engine
 
 
-def test_data_is_still_there_after_a_restart(client, settings, alice, login, upload, create_task):
+def test_data_is_still_there_after_a_restart(
+    client, settings, alice, login, upload, create_task, finished
+):
     document = upload(alice).json()
-    task = create_task(alice, document_id=document["id"]).json()
+    task = finished(alice, create_task(alice, document_id=document["id"]))
+    assert task["status"] == "SUCCEEDED"
 
     restarted = create_app(settings)
     after = TestClient(restarted, base_url=str(client.base_url))
@@ -68,7 +71,12 @@ def test_data_is_still_there_after_a_restart(client, settings, alice, login, upl
     assert after.get(f"documents/{document['id']}", headers=headers("alice")).json() == document
     assert after.get(f"tasks/{task['id']}", headers=headers("alice")).json() == task
     events = after.get("audit/events", headers=headers("auditor")).json()["items"]
-    assert {event["event_type"] for event in events} == {"document.uploaded", "task.created"}
+    assert {"document.processed", "task.succeeded"} < {event["event_type"] for event in events}
+    chunks = restarted.state.repositories.chunks.list(
+        UUID(task["owner_id"]), "mock", document_id=UUID(document["id"])
+    )
+    assert [chunk.embedding for chunk in chunks] == [[1.0, 0.0, 0.0]]
+    stop_background_work(restarted)
     restarted.state.engine.dispose()
 
 
@@ -114,14 +122,20 @@ def test_the_database_refuses_to_change_audit_events(app, engine, change):
     assert [event.event_type for event in audit.list_for_task(task_id)] == ["task.created"]
 
 
-def test_events_of_one_task_are_oldest_first(app, client, alice, create_task):
-    task_id = UUID(create_task(alice).json()["id"])
+def test_events_of_one_task_are_oldest_first(app, alice, create_task, finished):
+    task_id = UUID(finished(alice, create_task(alice))["id"])
+    stop_background_work(app)  # so that its last event is saved
     audit = app.state.repositories.audit
     audit.add(
-        new_audit_event("task.started", actor_id=None, trace_id="t", task_id=task_id, details={})
+        new_audit_event("task.checked", actor_id=None, trace_id="t", task_id=task_id, details={})
     )
     events = audit.list_for_task(task_id)
-    assert [event.event_type for event in events] == ["task.created", "task.started"]
+    assert [event.event_type for event in events] == [
+        "task.created",
+        "task.started",
+        "task.failed",
+        "task.checked",
+    ]
 
 
 def test_migrations_match_the_tables_in_the_code(alembic_config):

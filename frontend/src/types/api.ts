@@ -33,6 +33,13 @@ export interface TaskCreate {
   document_id: string | null
 }
 
+/** What `Task.result` holds when the AI answered from the person's files. */
+export interface TaskAnswer {
+  answer: string
+  model: string
+  sources: { document_id: string; filename: string; score: number }[]
+}
+
 export interface Task {
   id: string
   owner_id: string
@@ -40,7 +47,7 @@ export interface Task {
   request: string
   status: TaskStatus
   intent: string | null
-  result: Record<string, unknown> | null
+  result: TaskAnswer | Record<string, unknown> | null
   error: ErrorDetail | null
   is_mock: boolean
   trace_id: string

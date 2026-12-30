@@ -4,10 +4,14 @@ Routes only know these Protocols. Today they get the in-memory versions. Later P
 PostgreSQL versions can replace them in `create_app()` without changing any route.
 """
 
+from __future__ import annotations  # because a method called `list` hides the type `list`
+
+from dataclasses import dataclass
 from datetime import datetime
 from typing import NamedTuple, Protocol
 from uuid import UUID
 
+from app.rag.contracts import ChunkRecord, StoredChunk
 from app.schemas.audit import AuditEvent
 from app.schemas.document import Document
 from app.schemas.task import Task, TaskStatus
@@ -57,6 +61,28 @@ class TaskRepository(Protocol):
         """This owner's tasks, newest first (by created_at, then id), starting after `after`."""
         ...
 
+    def update(self, task: Task, *, only_if: TaskStatus) -> bool:
+        """Save the progress of a task. False, and no change, if its status is not `only_if`."""
+        ...
+
+    def list_unfinished(self, before: datetime) -> list[Task]:
+        """EVERY user's queued and running tasks that did not change since `before`."""
+        ...
+
+
+class ChunkRepository(Protocol):
+    """Pieces of files, ready for the AI."""
+
+    def replace(self, document: Document, chunks: list[ChunkRecord]) -> None:
+        """Save all pieces of one file at once, in place of older ones."""
+        ...
+
+    def list(
+        self, owner_id: UUID, embedding_model: str, *, document_id: UUID | None
+    ) -> list[StoredChunk]:
+        """Pieces of one file, or of all files, but ONLY files of this owner."""
+        ...
+
 
 class AuditRepository(Protocol):
     def add(self, event: AuditEvent) -> None:
@@ -90,3 +116,12 @@ class FileStorage(Protocol):
     def save(self, document_id: UUID, content: bytes) -> None: ...
 
     def read(self, document_id: UUID) -> bytes: ...
+
+
+@dataclass(frozen=True)
+class Repositories:
+    documents: DocumentRepository
+    tasks: TaskRepository
+    chunks: ChunkRepository
+    audit: AuditRepository
+    files: FileStorage

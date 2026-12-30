@@ -1,13 +1,16 @@
 """PostgreSQL repositories. They behave exactly like the in-memory ones: the tests run on both."""
 
-from datetime import datetime
-from uuid import UUID
+from __future__ import annotations  # because a method called `list` hides the type `list`
 
-from sqlalchemy import Engine, Table, insert, select, tuple_
+from datetime import datetime
+from uuid import UUID, uuid4
+
+from sqlalchemy import Engine, Table, delete, insert, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 
 from app.core.repositories import IdempotencyConflictError, ListPosition
-from app.database.tables import audit_events, documents, tasks
+from app.database.tables import audit_events, chunks, documents, tasks
+from app.rag.contracts import ChunkRecord, StoredChunk
 from app.schemas.audit import AuditEvent
 from app.schemas.document import Document
 from app.schemas.task import Task, TaskStatus
@@ -85,6 +88,57 @@ class PostgresTaskRepository:
         query = query.order_by(tasks.c.created_at.desc(), tasks.c.id.desc()).limit(limit)
         with self._engine.connect() as db:
             return [Task(**row) for row in db.execute(query).mappings()]
+
+    def update(self, task: Task, *, only_if: TaskStatus) -> bool:
+        values = task.model_dump(
+            include={"status", "intent", "result", "error", "updated_at", "completed_at"}
+        )
+        change = (
+            update(tasks)
+            .where(tasks.c.id == task.id, tasks.c.status == only_if)
+            .values(values)
+            .returning(tasks.c.id)
+        )
+        with self._engine.begin() as db:
+            return db.execute(change).one_or_none() is not None
+
+    def list_unfinished(self, before: datetime) -> list[Task]:
+        query = select(*_task_columns).where(
+            tasks.c.status.in_([TaskStatus.QUEUED, TaskStatus.RUNNING]),
+            tasks.c.updated_at < before,
+        )
+        with self._engine.connect() as db:
+            return [Task(**row) for row in db.execute(query).mappings()]
+
+
+class PostgresChunkRepository:
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def replace(self, document: Document, records: list[ChunkRecord]) -> None:
+        with self._engine.begin() as db:
+            db.execute(delete(chunks).where(chunks.c.document_id == document.id))
+            db.execute(insert(chunks), [{"id": uuid4(), **vars(record)} for record in records])
+
+    def list(
+        self, owner_id: UUID, embedding_model: str, *, document_id: UUID | None
+    ) -> list[StoredChunk]:
+        query = (
+            select(
+                chunks.c.document_id,
+                chunks.c.ordinal,
+                chunks.c.text,
+                chunks.c.embedding,
+                chunks.c.embedding_model,
+            )
+            .join(documents, documents.c.id == chunks.c.document_id)
+            .where(documents.c.owner_id == owner_id, chunks.c.embedding_model == embedding_model)
+            .order_by(chunks.c.document_id, chunks.c.ordinal)
+        )
+        if document_id is not None:
+            query = query.where(chunks.c.document_id == document_id)
+        with self._engine.connect() as db:
+            return [StoredChunk(**row) for row in db.execute(query).mappings()]
 
 
 class PostgresAuditRepository:

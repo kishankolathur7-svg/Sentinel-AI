@@ -3,9 +3,10 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Header, Query
 
-from app.api.dependencies import Repos, TraceId, new_audit_event
+from app.api.dependencies import CurrentAI, Repos, Runner, TraceId
 from app.api.pagination import decode_cursor, encode_cursor
 from app.auth.dependencies import User
+from app.core.audit import new_audit_event
 from app.core.errors import ApiError, not_found
 from app.core.repositories import IdempotencyConflictError, ListPosition
 from app.schemas.common import utc_now
@@ -19,6 +20,8 @@ def create_task(
     body: TaskCreate,
     user: User,
     repos: Repos,
+    ai: CurrentAI,
+    runner: Runner,
     trace_id: TraceId,
     idempotency_key: Annotated[
         str,
@@ -29,7 +32,7 @@ def create_task(
         ),
     ],
 ) -> Task:
-    """Queue a task. There is no worker yet, so it stays QUEUED and is marked as a mock."""
+    """Start a task. It answers at once; ask for the task again to see how far it is."""
     if body.document_id and repos.documents.get(body.document_id, owner_id=user.id) is None:
         raise not_found("Document")
 
@@ -43,7 +46,7 @@ def create_task(
         intent=None,
         result=None,
         error=None,
-        is_mock=True,
+        is_mock=ai.is_mock,
         trace_id=trace_id,
         created_at=now,
         updated_at=now,
@@ -69,6 +72,7 @@ def create_task(
                 details={"status": task.status.value},
             )
         )
+        runner.start(task)
     return task
 
 

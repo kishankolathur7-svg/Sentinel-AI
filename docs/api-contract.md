@@ -27,9 +27,9 @@ the tasks and files behind them.
 | Method and path | Success | What it does |
 |---|---|---|
 | `GET /health` | 200 | Is the API running? No login needed. |
-| `POST /documents` | 201 `Document` | Upload form field `file`. CSV, PDF or TXT, up to 10 MB (10,485,760 bytes). |
+| `POST /documents` | 201 `Document` | Upload form field `file`. CSV, PDF or TXT, up to 10 MB (10,485,760 bytes). The AI reads it afterwards. |
 | `GET /documents/{id}` | 200 `Document` | File details, not the file itself. |
-| `POST /tasks` | 202 `Task` | Queue a task. Needs an `Idempotency-Key` header. |
+| `POST /tasks` | 202 `Task` | Start a task. Needs an `Idempotency-Key` header. |
 | `GET /tasks` | 200 `TaskPage` | Your tasks, newest first. Options: `status`, `cursor`, `limit` (1 to 100, default 20). |
 | `GET /tasks/{id}` | 200 `Task` | One task. |
 | `GET /audit/events` | 200 `AuditEventPage` | Everyone's audit events, newest first. Auditors and admins only. |
@@ -75,8 +75,31 @@ Content-Type: application/json
 `status` is one of `QUEUED`, `RUNNING`, `WAITING_APPROVAL`, `CANCEL_REQUESTED`, `SUCCEEDED`,
 `FAILED`, `CANCELLED`.
 
-`is_mock` is true until a real worker and real AI handle tasks. The screen shows a "Mock" label
-whenever it is true.
+`is_mock` is true when no real AI is set up. The screen shows a "Mock" label whenever it is true.
+
+A new task answers with `QUEUED`. Ask for it again until `completed_at` is not null. A task with a
+file is answered from that file; without one, from all files of that person. `result` then holds:
+
+```json
+{
+  "answer": "Sales were highest in May.",
+  "model": "the model that answered",
+  "sources": [{"document_id": "0b9f6c1e-58c3-4e7e-9d0b-0f3a0c0f9a11", "filename": "sales.csv", "score": 0.82}]
+}
+```
+
+A `FAILED` task has an `error` in the shared error format, with one of these codes:
+
+| Code | Meaning |
+|---|---|
+| `NO_FILES` | This person has no files that the AI could read |
+| `NO_TEXT_IN_FILE` | For example a scanned PDF |
+| `FILE_UNREADABLE` | Damaged, locked with a password, or not UTF-8 |
+| `FILE_MISSING` | The file is not on this server |
+| `NOTHING_FOUND` | No part of the files fits the question |
+| `AI_UNAVAILABLE` | The AI did not answer. `retryable` is true. |
+| `INTERRUPTED` | The server stopped. `retryable` is true. |
+| `INTERNAL_ERROR` | Bug on the server |
 
 ### Audit events
 
@@ -89,7 +112,9 @@ whenever it is true.
 | `from`, `to` | Time range with a time zone. `from` is included, `to` is not. |
 | `cursor`, `limit` | As for tasks (1 to 100, default 20) |
 
-The API records `document.uploaded` and `task.created` today. Never put secrets, request text or
+The API records `document.uploaded`, `document.processed`, `document.failed`, `task.created`,
+`task.started`, `task.succeeded` and `task.failed` today. `actor_id` is null when the server did it
+by itself. Never put secrets, request text or
 file contents in `details`, because every auditor can read them.
 
 Different from the handbook, to be agreed with P3: there is no `status` option because `AuditEvent`

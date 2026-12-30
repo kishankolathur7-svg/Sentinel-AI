@@ -1,11 +1,14 @@
 """In-memory repositories for development and tests. All data is lost on restart."""
 
+from __future__ import annotations  # because a method called `list` hides the type `list`
+
 from datetime import datetime
 from pathlib import Path
 from threading import Lock
 from uuid import UUID
 
 from app.core.repositories import IdempotencyConflictError, ListPosition
+from app.rag.contracts import ChunkRecord, StoredChunk
 from app.schemas.audit import AuditEvent
 from app.schemas.document import Document
 from app.schemas.task import Task, TaskStatus
@@ -68,6 +71,46 @@ class InMemoryTaskRepository:
         ]
         matches.sort(key=lambda task: (task.created_at, task.id), reverse=True)
         return matches[:limit]
+
+    def update(self, task: Task, *, only_if: TaskStatus) -> bool:
+        with self._lock:
+            if self._tasks[task.id].status != only_if:
+                return False
+            self._tasks[task.id] = task
+            return True
+
+    def list_unfinished(self, before: datetime) -> list[Task]:
+        with self._lock:
+            return [
+                task
+                for task in self._tasks.values()
+                if task.status in (TaskStatus.QUEUED, TaskStatus.RUNNING)
+                and task.updated_at < before
+            ]
+
+
+class InMemoryChunkRepository:
+    def __init__(self) -> None:
+        self._files: dict[UUID, tuple[UUID, list[StoredChunk]]] = {}
+        self._lock = Lock()
+
+    def replace(self, document: Document, chunks: list[ChunkRecord]) -> None:
+        stored = [StoredChunk(**vars(chunk)) for chunk in chunks]
+        with self._lock:
+            self._files[document.id] = (document.owner_id, stored)
+
+    def list(
+        self, owner_id: UUID, embedding_model: str, *, document_id: UUID | None
+    ) -> list[StoredChunk]:
+        with self._lock:
+            files = list(self._files.items())
+        return [
+            chunk
+            for file_id, (file_owner_id, chunks) in files
+            if file_owner_id == owner_id and document_id in (None, file_id)
+            for chunk in chunks
+            if chunk.embedding_model == embedding_model
+        ]
 
 
 class InMemoryAuditRepository:
