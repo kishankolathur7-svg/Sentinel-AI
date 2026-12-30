@@ -1,0 +1,185 @@
+"""Trusted runtime safety integration for Sentinel AI."""
+
+from collections.abc import Callable
+from typing import Any
+
+from app.api.dependencies import new_audit_event
+from app.auth.models import CurrentUser
+from app.core.interfaces import PolicyOutcome, ToolCall
+from app.core.repositories import AuditRepository
+from app.evaluation.output_evaluator import SentinelOutputEvaluator
+from app.safety.policy_engine import ExecutionContext, SentinelPolicyEngine
+from app.safety.safety_pipeline import safety_pipeline
+from app.safety.structured_output import validate_structured_output
+from app.schemas.task import Task, TaskStatus
+
+
+class RuntimeSafetyError(RuntimeError):
+    """Safe error exposed when runtime execution is rejected."""
+
+
+class RuntimeGuard:
+    """Enforce safety at trusted worker execution boundaries."""
+
+    def __init__(
+        self,
+        *,
+        user: CurrentUser,
+        task: Task,
+        audit_repository: AuditRepository,
+    ) -> None:
+        if user.id != task.owner_id:
+            raise RuntimeSafetyError("Task ownership mismatch")
+
+        self.user = user
+        self.task = task
+        self.audit_repository = audit_repository
+
+        self.policy = SentinelPolicyEngine(
+            ExecutionContext(
+                actor_id=user.id,
+                role=user.role,
+                task_id=task.id,
+                task_owner_id=task.owner_id,
+            )
+        )
+
+        self.evaluator = SentinelOutputEvaluator()
+
+    def _audit(
+        self,
+        event_type: str,
+        details: dict[str, Any],
+    ) -> None:
+        self.audit_repository.add(
+            new_audit_event(
+                event_type,
+                actor_id=self.user.id,
+                task_id=self.task.id,
+                document_id=self.task.document_id,
+                trace_id=self.task.trace_id,
+                details=details,
+            )
+        )
+
+    def check_input(self) -> None:
+        if self.task.status != TaskStatus.RUNNING:
+            self._audit(
+                "safety.runtime_blocked",
+                {"stage": "task_status"},
+            )
+            raise RuntimeSafetyError("Task is not running")
+
+        result = safety_pipeline.check_input(self.task.request)
+
+        if not result.allowed:
+            self._audit(
+                "safety.runtime_blocked",
+                {"stage": "input"},
+            )
+            raise RuntimeSafetyError("Unsafe task request")
+
+        self._audit(
+            "safety.runtime_input_passed",
+            {"passed": True},
+        )
+
+    def execute_tool(
+        self,
+        call: ToolCall,
+        *,
+        executor: Callable[[dict[str, Any]], dict[str, Any]],
+        authorize_resources: Callable[[ToolCall], bool],
+    ) -> dict[str, Any]:
+        self.check_input()
+
+        decision = self.policy.check(call)
+
+        if decision.outcome != PolicyOutcome.ALLOW:
+            self._audit(
+                "safety.tool_blocked",
+                {"stage": "policy"},
+            )
+            raise RuntimeSafetyError("Tool execution denied")
+
+        arguments = validate_structured_output(call.arguments)
+
+        if not arguments.passed:
+            self._audit(
+                "safety.tool_blocked",
+                {"stage": "arguments"},
+            )
+            raise RuntimeSafetyError("Unsafe tool arguments")
+
+        try:
+            authorized = authorize_resources(call)
+        except Exception:
+            self._audit(
+                "safety.tool_blocked",
+                {"stage": "resource_check"},
+            )
+            raise RuntimeSafetyError("Resource authorization failed") from None
+
+        if authorized is not True:
+            self._audit(
+                "safety.tool_blocked",
+                {"stage": "resource_authorization"},
+            )
+            raise RuntimeSafetyError("Resource access denied")
+
+        self._audit(
+            "safety.tool_authorized",
+            {"passed": True},
+        )
+
+        try:
+            output = executor(call.arguments)
+        except Exception:
+            self._audit(
+                "reliability.tool_failed",
+                {"stage": "execution"},
+            )
+            raise RuntimeSafetyError("Tool execution failed") from None
+
+        if not isinstance(output, dict):
+            self._audit(
+                "safety.tool_output_blocked",
+                {"stage": "output_type"},
+            )
+            raise RuntimeSafetyError("Invalid tool output")
+
+        if not validate_structured_output(output).passed:
+            self._audit(
+                "safety.tool_output_blocked",
+                {"stage": "output"},
+            )
+            raise RuntimeSafetyError("Unsafe tool output")
+
+        self._audit(
+            "safety.tool_output_passed",
+            {"passed": True},
+        )
+
+        return output
+
+    def validate_final_output(
+        self,
+        output: dict[str, Any],
+    ) -> dict[str, Any]:
+        self.check_input()
+
+        result = self.evaluator.evaluate(self.task, output)
+
+        if not result.passed:
+            self._audit(
+                "evaluation.runtime_failed",
+                {"passed": False},
+            )
+            raise RuntimeSafetyError("Task output rejected")
+
+        self._audit(
+            "evaluation.runtime_passed",
+            {"passed": True},
+        )
+
+        return output
