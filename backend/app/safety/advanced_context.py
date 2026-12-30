@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from app.core.interfaces import RetrievedChunk
 from app.safety.prompt_injection import INJECTION_PATTERNS
 from app.safety.schemas import RiskLevel, SafetyResult
+from app.safety.security_normalization import normalize_security_text
 from app.safety.sensitive_data import SENSITIVE_PATTERNS
 
 
@@ -71,7 +72,7 @@ def validate_advanced_context(
     combined = "\n".join(texts)
     if injection_categories(combined):
         return blocked("prompt_injection")
-    normalized = unicodedata.normalize("NFKC", combined)
+    normalized = normalize_security_text(combined)
     if any(re.search(pattern, normalized, re.I) for pattern in SENSITIVE_PATTERNS.values()):
         return blocked("sensitive_context")
     return SafetyResult(allowed=True, risk_level=RiskLevel.LOW, reason="Context screening passed")

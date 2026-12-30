@@ -1,6 +1,8 @@
 """Trusted runtime safety integration for Sentinel AI."""
 
+import json
 from collections.abc import Callable
+from copy import deepcopy
 from typing import Any
 
 from app.auth.models import CurrentUser
@@ -93,6 +95,15 @@ class RuntimeGuard:
     ) -> dict[str, Any]:
         self.check_input()
 
+        if not isinstance(call, ToolCall):
+            self._audit(
+                "safety.tool_blocked",
+                {"stage": "invalid_call"},
+            )
+            raise RuntimeSafetyError("Invalid tool call")
+
+        call = call.model_copy(deep=True)
+
         decision = self.policy.check(call)
 
         if decision.outcome != PolicyOutcome.ALLOW:
@@ -112,13 +123,36 @@ class RuntimeGuard:
             raise RuntimeSafetyError("Unsafe tool arguments")
 
         try:
-            authorized = authorize_resources(call)
+            approved_arguments = deepcopy(call.arguments)
+
+            authorization_call = call.model_copy(deep=True)
+
+            before = json.dumps(
+                authorization_call.model_dump(mode="json"),
+                sort_keys=True,
+                allow_nan=False,
+            )
+
+            authorized = authorize_resources(authorization_call)
+
+            after = json.dumps(
+                authorization_call.model_dump(mode="json"),
+                sort_keys=True,
+                allow_nan=False,
+            )
         except Exception:
             self._audit(
                 "safety.tool_blocked",
                 {"stage": "resource_check"},
             )
             raise RuntimeSafetyError("Resource authorization failed") from None
+
+        if before != after:
+            self._audit(
+                "safety.tool_blocked",
+                {"stage": "argument_mutation"},
+            )
+            raise RuntimeSafetyError("Tool authorization modified the call")
 
         if authorized is not True:
             self._audit(
@@ -133,7 +167,7 @@ class RuntimeGuard:
         )
 
         try:
-            output = executor(call.arguments)
+            output = executor(approved_arguments)
         except Exception:
             self._audit(
                 "reliability.tool_failed",

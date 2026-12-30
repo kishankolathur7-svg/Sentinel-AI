@@ -14,6 +14,7 @@ from app.rag.document_processing import (
 from app.rag.extraction import extract_csv, extract_pdf, extract_txt
 from app.rag.results import RAGResult
 from app.rag.safe_workflow import RAGSafetyError, run_safe_rag_workflow
+from app.reliability.embedding_validation import validate_embedding_batch
 from app.reliability.exceptions import SentinelError
 from app.safety.rag_safety import (
     prepare_document_for_embedding,
@@ -86,6 +87,11 @@ def ingest_protected_document(
             chunks=chunks,
             embedder=embedder,
             batch_size=batch_size,
+        )
+
+        embeddings = validate_embedding_batch(
+            embeddings,
+            expected_count=len(chunks),
         )
 
         processed = [

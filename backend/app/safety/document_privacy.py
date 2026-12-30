@@ -5,6 +5,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from app.safety.security_normalization import normalize_security_text
 from app.safety.sensitive_data import HIGH_RISK_TYPES, SENSITIVE_PATTERNS, redact_sensitive_data
 
 
@@ -26,7 +27,7 @@ class PrivacyResult:
 
 
 def sensitive_categories(text: str) -> tuple[str, ...]:
-    normalized = unicodedata.normalize("NFKC", text)
+    normalized = normalize_security_text(text)
     return tuple(k for k, p in SENSITIVE_PATTERNS.items() if re.search(p, normalized, re.I))
 
 
@@ -40,7 +41,15 @@ def validate_document_privacy(text: object, *, max_chars: int = 1_000_000) -> Pr
     normalized = unicodedata.normalize("NFKC", text)
     if len(normalized) > max_chars:
         return PrivacyResult(PrivacyAction.BLOCK, ("document_too_large",))
-    categories = sensitive_categories(normalized)
+    screened = normalize_security_text(normalized)
+    categories = sensitive_categories(screened)
+
+    if categories and screened != normalized:
+        return PrivacyResult(
+            PrivacyAction.BLOCK,
+            ("obfuscated_sensitive_data", *categories),
+        )
+
     if not categories:
         return PrivacyResult(PrivacyAction.ALLOW, processed_text=text)
     if HIGH_RISK_TYPES.intersection(categories):
