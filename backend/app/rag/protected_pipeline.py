@@ -25,6 +25,16 @@ from app.schemas.document import ContentType
 AuditCallback = Callable[[str, dict[str, Any]], None]
 
 
+class DocumentExtractionError(RAGSafetyError):
+    error_code = "FILE_UNREADABLE"
+    default_message = "The document could not be read."
+
+
+class EmptyDocumentError(RAGSafetyError):
+    error_code = "NO_TEXT_IN_FILE"
+    default_message = "No readable text was found in the document."
+
+
 def ingest_protected_document(
     content: bytes,
     content_type: ContentType,
@@ -53,7 +63,11 @@ def ingest_protected_document(
         extracted = extractor(content)
     except Exception:
         audit("reliability.document_failed", {"stage": "extraction"})
-        raise RAGSafetyError() from None
+        raise DocumentExtractionError() from None
+
+    if not extracted.strip():
+        audit("reliability.document_failed", {"stage": "empty_document"})
+        raise EmptyDocumentError()
 
     privacy = prepare_document_for_embedding(extracted)
 
@@ -105,6 +119,12 @@ def ingest_protected_document(
             for index, (chunk, embedding) in enumerate(zip(chunks, embeddings, strict=True))
         ]
 
+    except SentinelError as exc:
+        audit(
+            "reliability.document_failed",
+            {"stage": "chunking_or_embedding", "error_code": exc.error_code},
+        )
+        raise
     except Exception:
         audit(
             "reliability.document_failed",

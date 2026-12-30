@@ -99,7 +99,10 @@ class TaskRunner:
 
         Returns None when someone else changed the status first.
         """
-        now = utc_now()
+        now = max(
+            utc_now(),
+            task.updated_at + timedelta(microseconds=1),
+        )
         changed = task.model_copy(
             update={
                 "status": status,

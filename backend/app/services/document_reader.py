@@ -8,7 +8,8 @@ from uuid import UUID
 from app.core.audit import new_audit_event
 from app.core.repositories import Repositories
 from app.rag.contracts import ChunkRecord
-from app.rag.document_processing import process_document
+from app.rag.protected_pipeline import ingest_protected_document
+from app.reliability.exceptions import SentinelError
 from app.schemas.document import ContentType, Document
 from app.services.ai import AI
 from app.services.errors import WorkError
@@ -36,7 +37,7 @@ class DocumentReader:
 
     def _read(self, document: Document, trace_id: str) -> None:
         try:
-            count = self._save_chunks(document)
+            count = self._save_chunks(document, trace_id)
             self._record("document.processed", document, trace_id, {"chunks": count})
         except WorkError as exc:
             self._record("document.failed", document, trace_id, {"code": exc.code})
@@ -48,7 +49,7 @@ class DocumentReader:
             with self._lock:
                 self._reading.pop(document.id, None)
 
-    def _save_chunks(self, document: Document) -> int:
+    def _save_chunks(self, document: Document, trace_id: str) -> int:
         try:
             content = self._repos.files.read(document.id)
         except FileNotFoundError as exc:
@@ -56,7 +57,18 @@ class DocumentReader:
                 "FILE_MISSING", "This file is not on this server any more. Upload it again."
             ) from exc
         try:
-            processed = process_document(content, document.content_type, self._ai.embedder)
+            processed = ingest_protected_document(
+                content,
+                document.content_type,
+                self._ai.embedder,
+                audit=lambda event, details: self._record(event, document, trace_id, details),
+            )
+        except SentinelError as exc:
+            raise WorkError(
+                exc.error_code,
+                exc.default_message,
+                retryable=exc.retryable,
+            ) from None
         except WorkError:
             raise  # the AI failed, not the file
         except Exception as exc:  # damaged files make the PDF library fail in many ways
