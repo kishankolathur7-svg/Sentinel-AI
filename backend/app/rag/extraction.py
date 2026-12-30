@@ -20,14 +20,35 @@ def extract_txt(content: bytes) -> str:
 def extract_csv(content: bytes) -> str:
     """Extract readable text from a CSV file."""
 
+    decoded = None
+
+    for encoding in ("utf-8-sig", "cp1252"):
+        try:
+            decoded = content.decode(encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+
+    if decoded is None:
+        raise ValueError("CSV file encoding is not supported")
+
     try:
-        decoded = content.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise ValueError("CSV file must use UTF-8 encoding") from exc
+        rows = list(csv.reader(io.StringIO(decoded)))
 
-    rows = csv.reader(io.StringIO(decoded))
+        if not rows:
+            return ""
 
-    return "\n".join(" | ".join(cell.strip() for cell in row) for row in rows)
+        headers = [cell.strip() for cell in rows[0]]
+        formatted_rows = [" | ".join(headers)]
+
+        for row in rows[1:]:
+            values = [cell.strip() for cell in row]
+            formatted_rows.append(" | ".join(values))
+
+        return "\n".join(formatted_rows)
+
+    except csv.Error as exc:
+        raise ValueError("Could not parse the CSV file") from exc
 
 
 def extract_pdf(content: bytes) -> str:

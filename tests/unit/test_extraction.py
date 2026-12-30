@@ -1,3 +1,5 @@
+"""Tests for TXT, CSV and PDF document extraction."""
+
 from io import BytesIO
 
 import pytest
@@ -32,7 +34,16 @@ def test_extract_txt_rejects_invalid_encoding():
 
 def test_extract_csv_rejects_invalid_encoding():
     with pytest.raises(ValueError):
-        extract_csv(b"\xff\xfe")
+        extract_csv(b"\x81")
+
+
+def test_extract_csv_supports_windows_encoding():
+    content = "name,city\nAndré,Montréal".encode("cp1252")
+
+    result = extract_csv(content)
+
+    assert "André" in result
+    assert "Montréal" in result
 
 
 def test_extract_pdf_with_blank_page():
