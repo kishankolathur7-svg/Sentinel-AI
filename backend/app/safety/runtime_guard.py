@@ -3,7 +3,6 @@
 from collections.abc import Callable
 from typing import Any
 
-from app.api.dependencies import new_audit_event
 from app.auth.models import CurrentUser
 from app.core.interfaces import PolicyOutcome, ToolCall
 from app.core.repositories import AuditRepository
@@ -11,6 +10,7 @@ from app.evaluation.output_evaluator import SentinelOutputEvaluator
 from app.safety.policy_engine import ExecutionContext, SentinelPolicyEngine
 from app.safety.safety_pipeline import safety_pipeline
 from app.safety.structured_output import validate_structured_output
+from app.schemas.audit import new_audit_event
 from app.schemas.task import Task, TaskStatus
 
 

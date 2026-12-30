@@ -1,7 +1,7 @@
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from app.schemas.common import Contract, UtcDatetime
+from app.schemas.common import Contract, UtcDatetime, utc_now
 
 
 class AuditEvent(Contract):
@@ -25,3 +25,26 @@ class AuditEventPage(Contract):
     items: list[AuditEvent]
     # Send this back as `cursor` to get the next page. Null means there are no more.
     next_cursor: str | None
+
+
+def new_audit_event(
+    event_type: str,
+    *,
+    actor_id: UUID | None,
+    trace_id: str,
+    details: dict[str, Any],
+    task_id: UUID | None = None,
+    document_id: UUID | None = None,
+) -> AuditEvent:
+    return AuditEvent(
+        id=uuid4(),
+        actor_id=actor_id,
+        task_id=task_id,
+        document_id=document_id,
+        event_type=event_type,
+        details=details,
+        trace_id=trace_id,
+        created_at=utc_now(),
+        previous_hash=None,
+        event_hash=None,
+    )
