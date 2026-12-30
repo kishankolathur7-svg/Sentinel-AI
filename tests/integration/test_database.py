@@ -68,7 +68,11 @@ def test_data_is_still_there_after_a_restart(client, settings, alice, login, upl
     assert after.get(f"documents/{document['id']}", headers=headers("alice")).json() == document
     assert after.get(f"tasks/{task['id']}", headers=headers("alice")).json() == task
     events = after.get("audit/events", headers=headers("auditor")).json()["items"]
-    assert {event["event_type"] for event in events} == {"document.uploaded", "task.created"}
+    assert {event["event_type"] for event in events} == {
+        "document.uploaded",
+        "task.created",
+        "safety.input_passed",
+    }
     restarted.state.engine.dispose()
 
 
@@ -121,7 +125,11 @@ def test_events_of_one_task_are_oldest_first(app, client, alice, create_task):
         new_audit_event("task.started", actor_id=None, trace_id="t", task_id=task_id, details={})
     )
     events = audit.list_for_task(task_id)
-    assert [event.event_type for event in events] == ["task.created", "task.started"]
+    assert [event.event_type for event in events] == [
+        "task.created",
+        "safety.input_passed",
+        "task.started",
+    ]
 
 
 def test_migrations_match_the_tables_in_the_code(alembic_config):
