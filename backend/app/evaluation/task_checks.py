@@ -2,6 +2,7 @@
 
 import math
 from collections.abc import Mapping
+from fractions import Fraction
 
 from app.core.interfaces import EvaluationResult, RetrievedChunk
 from app.evaluation.grounding_evaluator import evaluate_grounding
@@ -58,7 +59,9 @@ def evaluate_numeric(
         return _result([])
     if abs_tol == 0 and rel_tol == 0:
         return _result(["numeric_mismatch"])
-    if not math.isclose(expected, actual, abs_tol=abs_tol, rel_tol=rel_tol):
+    left, right = Fraction(expected), Fraction(actual)
+    tolerance = max(Fraction(abs_tol), Fraction(rel_tol) * max(abs(left), abs(right)))
+    if abs(left - right) > tolerance:
         return _result(["numeric_mismatch"])
     return _result([])
 

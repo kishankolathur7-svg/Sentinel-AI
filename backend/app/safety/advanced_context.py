@@ -1,5 +1,6 @@
 """Opt-in context screening with independent character budgets."""
 
+import math
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -53,6 +54,12 @@ def validate_advanced_context(
     for chunk in chunks:
         if not isinstance(chunk, RetrievedChunk) or not isinstance(chunk.text, str):
             return blocked("invalid_chunk")
+        if (
+            type(chunk.score) not in (int, float)
+            or not 0 < chunk.score <= 1.000000001
+            or not math.isfinite(chunk.score)
+        ):
+            return blocked("invalid_chunk_score")
         if not chunk.text.strip() or "\x00" in chunk.text:
             return blocked("invalid_chunk")
         if len(chunk.text) > budget.max_chunk_chars:
