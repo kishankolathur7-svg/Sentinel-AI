@@ -15,6 +15,7 @@ from app.auth.models import Role
 from app.core.audit import PROBLEM_EVENTS, STOPPED_ANSWER, new_role_event, to_problem
 from app.core.repositories import IdempotencyConflictError, ListPosition, TaskSummary, as_uuid
 from app.rag.contracts import ChunkRecord, StoredChunk
+from app.rag.vector_basics import calculate_cosine_similarity
 from app.schemas.admin import Person, WaitingRole
 from app.schemas.audit import AuditEvent, BlockedRequests, Problem, ProblemKind
 from app.schemas.document import Document, DocumentStatus
@@ -226,6 +227,30 @@ class InMemoryChunkRepository:
             for chunk in chunks
             if chunk.embedding_model == embedding_model
         ]
+
+    def search(
+        self,
+        owner_id: UUID,
+        embedding_model: str,
+        question: list[float],
+        *,
+        document_id: UUID | None,
+        limit: int,
+    ) -> list[StoredChunk]:
+        found = [
+            chunk
+            for chunk in self.list(owner_id, embedding_model, document_id=document_id)
+            if len(chunk.embedding) == len(question)
+        ]
+        found.sort(key=lambda chunk: _similarity(question, chunk.embedding), reverse=True)
+        return found[:limit]
+
+
+def _similarity(first: list[float], second: list[float]) -> float:
+    try:
+        return calculate_cosine_similarity(first, second)
+    except ValueError:  # a vector of only zeros is similar to nothing
+        return -2
 
 
 class InMemoryAuditRepository:

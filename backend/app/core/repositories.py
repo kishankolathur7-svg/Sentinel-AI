@@ -168,6 +168,21 @@ class ChunkRepository(Protocol):
         """Pieces of one file, or of all files, but ONLY files of this owner."""
         ...
 
+    def search(
+        self,
+        owner_id: UUID,
+        embedding_model: str,
+        question: list[float],
+        *,
+        document_id: UUID | None,
+        limit: int,
+    ) -> list[StoredChunk]:
+        """Like `list`, but only the `limit` pieces that are most similar to the question.
+
+        The most similar piece comes first. Pieces whose embedding has another length are left out.
+        """
+        ...
+
 
 class AuditRepository(Protocol):
     """Every event that is saved, here or by the other repositories, joins one hash chain."""

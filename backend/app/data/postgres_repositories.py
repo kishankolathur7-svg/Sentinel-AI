@@ -7,9 +7,13 @@ from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    ARRAY,
     Connection,
     Engine,
+    Float,
+    Select,
     Table,
+    cast,
     delete,
     extract,
     func,
@@ -23,6 +27,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.types import UserDefinedType
 
 from app.audit.hash_chain import START, ChainEnd, link_events
 from app.auth.models import Role
@@ -263,6 +268,15 @@ class PostgresTaskRepository:
         )
 
 
+class _Vector(UserDefinedType):
+    """The type of the pgvector extension."""
+
+    cache_ok = True
+
+    def get_col_spec(self) -> str:
+        return "vector"
+
+
 class PostgresChunkRepository:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
@@ -284,22 +298,55 @@ class PostgresChunkRepository:
     def list(
         self, owner_id: UUID, embedding_model: str, *, document_id: UUID | None
     ) -> list[StoredChunk]:
+        query = _select_chunks(owner_id, embedding_model, document_id)
+        return self._read(query.order_by(chunks.c.document_id, chunks.c.ordinal))
+
+    def search(
+        self,
+        owner_id: UUID,
+        embedding_model: str,
+        question: list[float],
+        *,
+        document_id: UUID | None,
+        limit: int,
+    ) -> list[StoredChunk]:
+        # First only the pieces of this owner. Otherwise the database would unpack the embeddings of
+        # everyone to check their length.
+        mine = _select_chunks(owner_id, embedding_model, document_id)
+        mine = mine.cte("mine").prefix_with("MATERIALIZED")
+        # <=> is the cosine distance of pgvector: 0 for the same direction, 2 for the opposite.
+        # It looks at every piece of this owner, so it always finds the best ones.
+        asked = cast(cast(question, ARRAY(Float)), _Vector)
+        distance = cast(mine.c.embedding, _Vector).op("<=>", return_type=Float)(asked)
         query = (
-            select(
-                chunks.c.document_id,
-                chunks.c.ordinal,
-                chunks.c.text,
-                chunks.c.embedding,
-                chunks.c.embedding_model,
-            )
-            .join(documents, documents.c.id == chunks.c.document_id)
-            .where(documents.c.owner_id == owner_id, chunks.c.embedding_model == embedding_model)
-            .order_by(chunks.c.document_id, chunks.c.ordinal)
+            select(mine)
+            .where(func.cardinality(mine.c.embedding) == len(question))
+            .order_by(distance, mine.c.document_id, mine.c.ordinal)
+            .limit(limit)
         )
-        if document_id is not None:
-            query = query.where(chunks.c.document_id == document_id)
+        return self._read(query)
+
+    def _read(self, query: Select) -> list[StoredChunk]:
         with self._engine.connect() as db:
             return [StoredChunk(**row) for row in db.execute(query).mappings()]
+
+
+def _select_chunks(owner_id: UUID, embedding_model: str, document_id: UUID | None) -> Select:
+    """The one place that decides whose pieces can be read."""
+    query = (
+        select(
+            chunks.c.document_id,
+            chunks.c.ordinal,
+            chunks.c.text,
+            chunks.c.embedding,
+            chunks.c.embedding_model,
+        )
+        .join(documents, documents.c.id == chunks.c.document_id)
+        .where(documents.c.owner_id == owner_id, chunks.c.embedding_model == embedding_model)
+    )
+    if document_id is not None:
+        query = query.where(chunks.c.document_id == document_id)
+    return query
 
 
 class PostgresAuditRepository:

@@ -12,6 +12,9 @@ from app.services.ai import AI
 from app.services.document_reader import DocumentReader, clean_text
 from app.services.errors import WorkError
 
+# More than the RAG uses, so that it still has a choice.
+SEARCH_LIMIT = 20
+
 
 class FileAnswers:
     """An `AgentRunner`."""
@@ -23,7 +26,7 @@ class FileAnswers:
 
     def run(self, task: Task, document: Document | None) -> dict[str, Any]:
         question = self._ai.embedder.embed(task.request)
-        chunks = self._find_chunks(task, document, question.model)
+        chunks = self._find_chunks(task, document, question)
         try:
             result = run_rag_workflow(
                 query=task.request,
@@ -53,15 +56,27 @@ class FileAnswers:
             answer=clean_text(result.answer.text), model=result.answer.model, sources=sources
         ).model_dump(mode="json")
 
-    def _find_chunks(self, task: Task, document: Document | None, model: str) -> list[StoredChunk]:
-        document_id = document.id if document else None
+    def _find_chunks(
+        self, task: Task, document: Document | None, question: EmbeddingResponse
+    ) -> list[StoredChunk]:
+        """The pieces that fit the question best. The RAG chooses again from these."""
+
+        def search() -> list[StoredChunk]:
+            return self._repos.chunks.search(
+                task.owner_id,
+                question.model,
+                question.vector,
+                document_id=document.id if document else None,
+                limit=SEARCH_LIMIT,
+            )
+
         if document is None:
             self._wait_for_unread_documents(task)
-        chunks = self._repos.chunks.list(task.owner_id, model, document_id=document_id)
+        chunks = search()
         if document and not chunks:
             # Still being read, never read, or read for another AI model.
             self._reader.read(document, task.trace_id).result()
-            chunks = self._repos.chunks.list(task.owner_id, model, document_id=document_id)
+            chunks = search()
         if not chunks:
             raise WorkError(
                 "NO_FILES", "Add a file to your task. The AI answers only from your own files."

@@ -139,7 +139,7 @@ admins, auditors = (
 )
 
 # P2 and P3: pieces of a document for search. The embedding is a plain list of numbers, because its
-# length depends on the model, which is not chosen yet. Then P3 can change it to a pgvector column.
+# length depends on the model. The search turns it into a pgvector `vector`.
 chunks = Table(
     "chunks",
     metadata,
