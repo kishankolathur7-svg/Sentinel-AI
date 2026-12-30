@@ -5,6 +5,7 @@ The tests EMPTY that database, so it must be a throwaway one on this computer.
 """
 
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,7 @@ from sqlalchemy.engine import make_url
 from app.core.config import Settings
 from app.database.engine import make_engine
 from app.database.tables import metadata
-from app.main import create_app
+from app.main import create_app, stop_background_work
 
 API = "/api/v1"
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
@@ -80,6 +81,7 @@ def settings(tmp_path, database_url):
 def app(settings):
     app = create_app(settings)
     yield app
+    stop_background_work(app)
     if app.state.engine:
         app.state.engine.dispose()
 
@@ -127,6 +129,22 @@ def create_task(client):
         return client.post("tasks", headers=headers | {"Idempotency-Key": key}, json=body)
 
     return _create
+
+
+@pytest.fixture
+def finished(client):
+    """Ask for a task again until it is done, like the website does."""
+
+    def _finished(headers, response):
+        assert response.status_code == 202, response.text
+        for _ in range(500):
+            task = client.get(f"tasks/{response.json()['id']}", headers=headers).json()
+            if task["completed_at"]:
+                return task
+            time.sleep(0.02)
+        raise AssertionError(f"The task did not finish: {task}")
+
+    return _finished
 
 
 @pytest.fixture

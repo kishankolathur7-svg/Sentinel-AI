@@ -29,3 +29,12 @@ export function GitHubIcon() {
     </svg>
   )
 }
+
+export function LinkedInIcon() {
+  return (
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+      <circle cx="5" cy="5" r="2.3" />
+      <path d="M3 9h4v12H3zM9.5 9h3.8v1.7c.7-1.2 2-2 3.8-2 3.3 0 4.4 2 4.4 5.3v7h-4v-6.3c0-1.6-.5-2.6-1.9-2.6-1.5 0-2.1 1.1-2.1 2.6V21h-4z" />
+    </svg>
+  )
+}

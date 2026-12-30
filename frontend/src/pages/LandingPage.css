@@ -133,22 +133,30 @@
 
 /* The team: five big stops on one line. */
 .crew {
+  /* Small enough that the circles of the outer photos stay on the screen. */
+  --photo: min(170px, 11.5vw);
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .crew li {
   position: relative;
-  padding-right: 24px;
+  padding: 0 12px;
+  text-align: center;
 }
 
 .crew-line {
   position: absolute;
-  top: 78px;
-  right: 0;
+  top: calc(var(--photo) / 2 - 7px);
+  right: -1px; /* No thin gap before the next piece. */
   left: 0;
   height: 14px;
   background: var(--color-ink);
+}
+
+/* The line runs from the middle of the first photo to the middle of the last. */
+.crew li:first-child .crew-line {
+  left: 50%;
 }
 
 .crew li:last-child .crew-line {
@@ -158,12 +166,116 @@
 .crew-circle {
   position: relative;
   display: block;
-  width: 170px;
-  max-width: 100%;
-  height: 170px;
+  width: 100%;
+  height: 100%;
   border: 10px solid var(--color-ink);
   border-radius: 50%;
   background: var(--color-ground);
+  overflow: hidden;
+}
+
+.crew-circle img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* LinkedIn and GitHub. Without a mouse they are small and always show on the photo. */
+.crew-person {
+  position: relative;
+  width: var(--photo);
+  height: var(--photo);
+  margin: 0 auto;
+}
+
+.crew-bubble {
+  position: absolute;
+  bottom: -12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border: 3px solid white;
+  border-radius: 50%;
+  color: white;
+}
+
+a.crew-bubble:hover {
+  opacity: 1;
+}
+
+.crew-bubble svg {
+  width: 46%;
+  height: 46%;
+}
+
+.crew-linkedin {
+  left: 0;
+  background: #0a66c2;
+}
+
+.crew-github {
+  right: 0;
+  background: var(--color-ink);
+}
+
+/* With a mouse, pointing at a photo darkens it, and two circles of its size pop out of it. */
+@media (hover: hover) and (width >= 57rem) {
+  .crew-bubble {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    translate: var(--pop-to) 0;
+  }
+
+  .crew-linkedin {
+    --pop-to: -68%;
+  }
+
+  .crew-github {
+    --pop-to: 68%;
+  }
+
+  .crew-person:not(:hover, :has(:focus-visible)) .crew-bubble {
+    translate: 0 0;
+    scale: 0;
+  }
+
+  .crew li:has(.crew-person:hover, :focus-visible) {
+    z-index: 1;
+  }
+
+  .crew-person:is(:hover, :has(:focus-visible)) img {
+    filter: brightness(0.25);
+  }
+}
+
+@media (hover: hover) and (width >= 57rem) and (prefers-reduced-motion: no-preference) {
+  .crew-circle img {
+    transition: filter 0.3s;
+  }
+
+  .crew-bubble {
+    transition:
+      translate 0.45s cubic-bezier(0.3, 1.4, 0.5, 1),
+      scale 0.45s cubic-bezier(0.3, 1.4, 0.5, 1);
+  }
+
+  .crew-bubble svg {
+    transition: scale 0.2s;
+  }
+
+  .crew-bubble:hover svg {
+    scale: 1.15;
+  }
+}
+
+/* Where long names need two lines, every job still starts at the same height. */
+@media (57rem <= width < 88rem) {
+  .crew-name {
+    min-height: 2em;
+  }
 }
 
 @media (width < 57rem) {
@@ -222,6 +334,7 @@
   }
 
   .crew {
+    --photo: 110px;
     display: block;
   }
 
@@ -229,10 +342,11 @@
     display: flex;
     gap: 20px;
     padding: 0 0 28px;
+    text-align: left;
   }
 
-  .crew-line,
-  .crew li:last-child .crew-line {
+  .crew li .crew-line,
+  .crew li:first-child .crew-line {
     top: 0;
     right: auto;
     bottom: 0;
@@ -245,10 +359,9 @@
     bottom: 50%;
   }
 
-  .crew-circle {
+  .crew-person {
     flex: none;
-    width: 110px;
-    height: 110px;
+    margin: 0;
   }
 }
 

@@ -18,6 +18,9 @@ export interface ErrorDetail {
   retryable: boolean
 }
 
+/** How far the AI got with reading a file. */
+export type DocumentStatus = 'UNREAD' | 'READY' | 'FAILED'
+
 export interface Document {
   id: string
   owner_id: string
@@ -25,12 +28,27 @@ export interface Document {
   content_type: 'text/csv' | 'application/pdf' | 'text/plain'
   size_bytes: number
   sha256: string
+  status: DocumentStatus
+  /** Why the file could not be read. */
+  error: ErrorDetail | null
   created_at: string
+}
+
+export interface DocumentPage {
+  items: Document[]
+  next_cursor: string | null
 }
 
 export interface TaskCreate {
   request: string
   document_id: string | null
+}
+
+/** What `Task.result` holds when the AI answered from the person's files. */
+export interface TaskAnswer {
+  answer: string
+  model: string
+  sources: { document_id: string; filename: string; score: number }[]
 }
 
 export interface Task {
@@ -40,7 +58,7 @@ export interface Task {
   request: string
   status: TaskStatus
   intent: string | null
-  result: Record<string, unknown> | null
+  result: TaskAnswer | Record<string, unknown> | null
   error: ErrorDetail | null
   is_mock: boolean
   trace_id: string
@@ -70,6 +88,73 @@ export interface AuditEvent {
 export interface AuditEventPage {
   items: AuditEvent[]
   next_cursor: string | null
+}
+
+/** How many of your own tasks and files have each status. */
+export interface MyCounts {
+  tasks: Partial<Record<TaskStatus, number>>
+  documents: Partial<Record<DocumentStatus, number>>
+}
+
+export interface AuditOverview {
+  /** Grouped by the rules of the safety check that the requests broke. */
+  blocked_requests: { rules: string[]; count: number }[]
+  /** Requests that passed the first check, by how far they are now. */
+  tasks: Partial<Record<TaskStatus, number>>
+  /** Failed tasks by error code. OUTPUT_BLOCKED means that a safety check stopped the answer. */
+  failures: Record<string, number>
+}
+
+export type ProblemKind = 'request' | 'answer' | 'task'
+
+export interface Problem {
+  id: string
+  kind: ProblemKind
+  created_at: string
+  person: string | null
+  rules: string[]
+  /** Why a task failed. */
+  code: string | null
+  task_id: string | null
+  trace_id: string
+}
+
+export interface Person {
+  id: string
+  email: string | null
+  name: string | null
+  role: Role
+  is_you: boolean
+  last_login_at: string | null
+  /** How many tasks this person made since the start that was asked for. */
+  tasks: number
+}
+
+export interface PersonPage {
+  items: Person[]
+  next_cursor: string | null
+}
+
+/** An email that was given a role, but the role does not work yet. */
+export interface WaitingRole {
+  email: string
+  role: Role
+  /** True: this person signed up, but did not confirm the email. */
+  has_account: boolean
+}
+
+export interface AdminOverview {
+  people: number
+  /** Everyone's tasks on each of 7 days. */
+  tasks_per_day: number[]
+  documents: Partial<Record<DocumentStatus, number>>
+  waiting: WaitingRole[]
+  system: {
+    storage: 'memory' | 'postgres'
+    /** Null means the pretend AI. */
+    ai_model: string | null
+    dev_login_enabled: boolean
+  }
 }
 
 /** Where people log in. The key is public. */

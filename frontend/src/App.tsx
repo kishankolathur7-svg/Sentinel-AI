@@ -3,6 +3,8 @@ import { AuthLayout, GuestsOnly } from './components/AuthLayout'
 import { Layout } from './components/Layout'
 import { Page } from './components/Page'
 import { AuditLogPage } from './pages/AuditLogPage'
+import { DashboardPage } from './pages/DashboardPage'
+import { FilesPage } from './pages/FilesPage'
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage'
 import { HomePage } from './pages/HomePage'
 import { LoginPage } from './pages/LoginPage'
@@ -27,9 +29,11 @@ export function App() {
         <Route path="/new-password" element={<NewPasswordPage />} />
       </Route>
       <Route element={<Layout />}>
+        <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/tasks" element={<TasksPage />} />
         <Route path="/tasks/new" element={<NewTaskPage />} />
         <Route path="/tasks/:taskId" element={<TaskDetailPage />} />
+        <Route path="/files" element={<FilesPage />} />
         <Route path="/audit" element={<AuditLogPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/analytics" element={<AnalyticsPage />} />

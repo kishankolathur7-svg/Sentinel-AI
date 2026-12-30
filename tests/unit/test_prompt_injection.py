@@ -1,8 +1,9 @@
 import pytest
-from backend.app.safety.prompt_injection import (
+
+from app.safety.prompt_injection import (
     detect_prompt_injection,
 )
-from backend.app.safety.schemas import RiskLevel
+from app.safety.schemas import RiskLevel
 
 
 @pytest.mark.parametrize(
@@ -64,7 +65,7 @@ def test_multiple_violations():
 
 
 def test_detection_disabled(monkeypatch):
-    from backend.app.safety.config import safety_config
+    from app.safety.config import safety_config
 
     monkeypatch.setattr(safety_config, "enable_prompt_injection_detection", False)
 

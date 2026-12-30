@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link } from 'react-router'
+import chaaruseelan from '../assets/team/chaaruseelan.jpg'
+import juneshSravan from '../assets/team/junesh-sravan.jpg'
+import rangaVenkataSai from '../assets/team/ranga-venkata-sai.jpg'
+import saiVarshith from '../assets/team/sai-varshith.jpg'
+import venkyKishan from '../assets/team/venky-kishan.jpg'
 import { BackToTop } from '../components/BackToTop'
 import { Logo } from '../components/Logo'
+import { GitHubIcon, LinkedInIcon } from '../components/ProviderIcons'
 import { usePlayOnScroll } from '../hooks/usePlayOnScroll'
 import './LandingPage.css'
 
@@ -55,13 +61,56 @@ const ROLES = [
   { name: 'Admin', firstStop: 'The audit log', text: 'Keep an eye on the whole system.' },
 ]
 
-// Fill in `name` to show a person's name above their job.
-const TEAM = [
-  { name: '', job: 'Full stack', text: 'Builds the website, login and API.' },
-  { name: '', job: 'Generative AI', text: 'Connects the AI models and document answers.' },
-  { name: '', job: 'Data and machine learning', text: 'Looks after the data and the audit record.' },
-  { name: '', job: 'AI engineering', text: 'Writes the safety rules and approvals.' },
-  { name: '', job: 'AI agents', text: 'Builds the agents that carry out each task.' },
+interface Member {
+  name: string
+  photo: string
+  linkedIn: string
+  gitHub: string
+  job: string
+  text: string
+}
+
+const TEAM: Member[] = [
+  {
+    name: 'K RANGA VENKATA SAI',
+    photo: rangaVenkataSai,
+    linkedIn: 'https://www.linkedin.com/in/kumpati-ranga-venkata-sai-39a304380/',
+    gitHub: 'https://github.com/RangaVenkataSai',
+    job: 'Generative AI Engineer',
+    text: 'Connects the AI models and document answers.',
+  },
+  {
+    name: 'K VENKY KISHAN',
+    photo: venkyKishan,
+    linkedIn: 'https://www.linkedin.com/in/venkey-kolathur-19b40137b/',
+    gitHub: 'https://github.com/kishankolathur7-svg',
+    job: 'AI Engineer',
+    text: 'Writes the safety rules and approvals.',
+  },
+  {
+    name: 'K S CHAARUSEELAN',
+    photo: chaaruseelan,
+    linkedIn: 'https://www.linkedin.com/in/chaaru-seelan-65538a311/',
+    gitHub: 'https://github.com/chaaru-hub',
+    job: 'Full Stack Developer',
+    text: 'Builds the website, login and API.',
+  },
+  {
+    name: 'A JUNESH SRAVAN',
+    photo: juneshSravan,
+    linkedIn: 'https://www.linkedin.com/in/arige-junesh-sravan-1444423a5/',
+    gitHub: 'https://github.com/juneshsravan',
+    job: 'Machine Learning and Data Engineer',
+    text: 'Looks after the data and the audit record.',
+  },
+  {
+    name: 'P SAI VARSHITH',
+    photo: saiVarshith,
+    linkedIn: 'https://www.linkedin.com/in/sai-varshith-prathipati-2007oct2/',
+    gitHub: 'https://github.com/saivarshithprathipati1-ship-it',
+    job: 'Generative AI and AI Agents Engineer',
+    text: 'Builds the agents that carry out each task.',
+  },
 ]
 
 const EDGE = 'px-[clamp(1.25rem,5vw,4.5rem)]'
@@ -221,14 +270,24 @@ export function LandingPage() {
 
         <Section id="team" title="Meet the team" className="bg-white">
           <ul data-play className="crew">
-            {TEAM.map(({ name, job, text }) => (
-              <li key={job}>
+            {TEAM.map(({ name, photo, linkedIn, gitHub, job, text }) => (
+              <li key={name}>
                 <span aria-hidden="true" className="crew-line" />
-                <span aria-hidden="true" className="crew-circle" />
+                <div className="crew-person">
+                  <span className="crew-circle">
+                    <img src={photo} alt="" loading="lazy" />
+                  </span>
+                  <Bubble href={linkedIn} label={`${name} on LinkedIn`} look="crew-linkedin">
+                    <LinkedInIcon />
+                  </Bubble>
+                  <Bubble href={gitHub} label={`${name} on GitHub`} look="crew-github">
+                    <GitHubIcon />
+                  </Bubble>
+                </div>
                 <div className="pt-3 lg:pt-5">
-                  <h3 className="text-[2.125rem] leading-none">{name || job}</h3>
-                  {name && <p className="font-bold">{job}</p>}
-                  <p className="pt-1.5 text-base text-muted">{text}</p>
+                  <h3 className="crew-name text-[2rem] leading-none text-balance">{name}</h3>
+                  <p className="font-bold">{job}</p>
+                  <p className="pt-1 text-base text-balance text-muted">{text}</p>
                 </div>
               </li>
             ))}
@@ -401,5 +460,27 @@ function RouteStop({ title, text, ahead }: { title: string; text: string; ahead?
       <p className="route-above font-sign text-[2.125rem] leading-[0.95] font-extrabold">{title}</p>
       <p className="route-below text-muted">{text}</p>
     </li>
+  )
+}
+
+interface BubbleProps {
+  href: string
+  label: string
+  look: string
+  children: ReactNode
+}
+
+/** Pops up from a team photo when someone points at the photo. */
+function Bubble({ href, label, look, children }: BubbleProps) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`${label} (opens a new tab)`}
+      className={`crew-bubble ${look}`}
+    >
+      {children}
+    </a>
   )
 }

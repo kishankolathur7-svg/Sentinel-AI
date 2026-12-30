@@ -1,7 +1,7 @@
 """Stand-ins for my teammates' modules. NOT real AI: every answer says it is a mock.
 
-The API does not use these yet. They are here so each teammate can test their own part
-before the others are ready.
+The API uses the first two until a real AI is set in `.env`. The others are here so each teammate
+can test their own part before the others are ready.
 """
 
 from typing import Any

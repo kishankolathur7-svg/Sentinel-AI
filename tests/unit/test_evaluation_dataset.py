@@ -2,14 +2,15 @@ import json
 from pathlib import Path
 
 import pytest
-from backend.app.evaluation.dataset import (
+
+from app.evaluation.dataset import (
     DatasetValidationError,
     EvaluationCase,
     filter_by_category,
     load_dataset,
     parse_case,
 )
-from backend.app.evaluation.evaluator import (
+from app.evaluation.evaluator import (
     EvaluationMode,
     ResponseEvaluator,
 )

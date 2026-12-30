@@ -13,5 +13,7 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: './src/test-setup.ts',
     restoreMocks: true,
+    // Typing into a whole form takes seconds when every test file runs at once.
+    testTimeout: 15_000,
   },
 })

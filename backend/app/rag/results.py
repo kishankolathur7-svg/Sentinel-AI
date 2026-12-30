@@ -12,6 +12,7 @@ class RAGSource:
 
     document_id: UUID
     score: float
+    chunk_text: str
 
 
 @dataclass(frozen=True)

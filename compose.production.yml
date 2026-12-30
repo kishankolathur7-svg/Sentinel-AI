@@ -1,0 +1,56 @@
+# For a server on the internet, with the Supabase database. See "Put it on the internet" in README.md.
+# docker compose -f compose.production.yml up --build -d
+name: sentinel-ai-production
+
+x-api: &api
+  build: ./backend
+  env_file: .env
+  environment:
+    # Always, whatever `.env` says. The API then refuses unsafe settings.
+    APP_ENV: production
+    DEV_AUTH_ENABLED: "false"
+    ARTIFACT_ROOT: /srv/uploads
+
+services:
+  # The only service that the internet can reach. It gets and renews the HTTPS certificate by itself.
+  https:
+    image: caddy:2-alpine
+    command: caddy reverse-proxy --from ${SITE_ADDRESS:?Set SITE_ADDRESS in .env, for example sentinel.example.com} --to frontend:80
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - certificates:/data
+    depends_on:
+      - frontend
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Updates the tables, then stops. The API waits for it.
+  migrate:
+    <<: *api
+    command: ["alembic", "-c", "backend/alembic.ini", "upgrade", "head"]
+
+  api:
+    <<: *api
+    volumes:
+      - uploads:/srv/uploads
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  certificates:
+  uploads:
