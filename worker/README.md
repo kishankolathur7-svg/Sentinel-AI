@@ -12,6 +12,29 @@
 - `main.py`: Executable entry point (`python -m worker.main`).
 - `Dockerfile`: Container definition for running the worker as a non-root user.
 
+## How the queue stays safe
+
+| Problem | What the queue does |
+| --- | --- |
+| Two workers ask for a job at the same moment | The database locks the job, and the other worker gets the next one |
+| A worker dies | Its lease ends, and another worker takes the job |
+| A task stops every worker that tries it | After `WORKER_MAX_ATTEMPTS` it becomes `FAILED` with `WORKER_LOST` |
+| A slow worker answers after another one took over | Every claim has its own `attempt` number. Only the newest one can save |
+| The API already runs or finished the task | The worker leaves it alone |
+| The task was cancelled | It becomes `CANCELLED`, also after a crash or during a retry |
+
+A task can still *start* more than once, for example after a crash. Only its *answer* is saved once.
+So a tool that changes something outside our database must be safe to repeat.
+
+All times come from the clock of the database, because the clocks of two computers can differ.
+
+**Not connected yet:**
+
+- Nothing calls `enqueue_queued_tasks()`. The API runs all tasks itself (`TaskRunner`), and this
+  worker still denies every tool. When P5 connects the policy engine, P1 and P5 must decide which of
+  the two runs the tasks.
+- The worker does not save audit events when a task starts or ends. The API does.
+
 ## Environment Variables
 
 | Variable | Default | Purpose |
