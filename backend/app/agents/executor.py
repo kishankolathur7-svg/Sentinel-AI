@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from app.agents.audit import AgentAuditLogger
 from app.agents.planner import TaskPlanner
@@ -33,7 +33,7 @@ from app.core.interfaces import (
     ToolCall,
 )
 from app.core.mocks import MockPolicyEngine
-from app.core.repositories import AuditRepository, DocumentRepository, FileStorage
+from app.core.repositories import AuditRepository, ChunkRepository, DocumentRepository, FileStorage
 from app.reliability.exceptions import (
     OperationTimeoutError,
     RetryExhaustedError,
@@ -41,6 +41,7 @@ from app.reliability.exceptions import (
     ServiceUnavailableError,
 )
 from app.reliability.retry import RetryConfig, retry
+from app.safety.approval_security import canonical_argument_hash
 from app.safety.runtime_guard import (
     ApprovalRequiredError as GuardApprovalRequiredError,
 )
@@ -64,7 +65,7 @@ from app.tools.registry import (
     ToolPolicyDeniedError,
     ToolRegistry,
 )
-from app.tools.schemas import compute_input_hash
+from app.tools.schemas import compute_argument_hash, compute_input_hash
 from app.workflows.common import WorkflowContext, WorkflowResult
 from app.workflows.csv_analysis import run_csv_analysis
 from app.workflows.document_qa import run_document_qa
@@ -83,12 +84,12 @@ _WORKFLOW_HANDLERS: dict[str, Callable[[WorkflowContext], WorkflowResult]] = {
 }
 
 # Workflow-dependent permissions enforced when task_processor dispatches internal workflows.
+# general_task is intentionally omitted so guarded/production runs deny it by default.
 _WORKFLOW_PERMISSIONS: dict[str, str] = {
     "document_qa": "read_data",
     "document_summarization": "read_data",
     "csv_analysis": "read_data",
     "report_generation": "generate_report",
-    "general_task": "read_data",
 }
 
 
@@ -128,6 +129,36 @@ def _safe_error(code: str, message: str, trace_id: str, *, retryable: bool = Fal
     ).model_dump(mode="json")
 
 
+def _approval_step_id(
+    task_id: UUID,
+    workflow: str,
+    step: dict[str, Any],
+    arguments: dict[str, Any],
+) -> UUID:
+    """Derive a stable identity for one exact planned tool execution."""
+    identity = canonical_argument_hash(
+        {
+            "version": 1,
+            "workflow": workflow,
+            "step_id": step["step_id"],
+            "action": step["action"],
+            "tool_name": step["tool_name"],
+            "argument_hash": canonical_argument_hash(arguments),
+        }
+    )
+    return uuid5(task_id, identity)
+
+
+@dataclass(frozen=True)
+class _GuardedResumeApproval:
+    approval_id: UUID
+    step_id: UUID
+    step_key: str
+    workflow: str
+    tool_name: str
+    argument_hash: str
+
+
 class SentinelAgentRunner:
     """Production-ready AgentRunner enforcing safety, policy, reliability, and auditability."""
 
@@ -141,6 +172,7 @@ class SentinelAgentRunner:
         llm: LLMGateway | None = None,
         embedder: Embedder | None = None,
         retriever: Retriever | None = None,
+        chunk_repository: ChunkRepository | None = None,
         file_storage: FileStorage | None = None,
         audit_repository: AuditRepository | None = None,
         checkpoint_store: CheckpointStore | None = None,
@@ -160,6 +192,7 @@ class SentinelAgentRunner:
         self._llm = llm
         self._embedder = embedder
         self._retriever = retriever
+        self._chunk_repository = chunk_repository
         self._file_storage = file_storage
         self._audit_repository = audit_repository
         self._checkpoints = checkpoint_store
@@ -182,6 +215,7 @@ class SentinelAgentRunner:
         role: str | None = None,
         state: AgentState | None = None,
         approved_hashes: set[str] | None = None,
+        _resume_approval: _GuardedResumeApproval | None = None,
         cancel_check: CancelChecker | None = None,
         rag_candidates: list[tuple[RetrievedChunk, list[float]]] | None = None,
         runtime_guard: RuntimeGuard | None = None,
@@ -246,6 +280,19 @@ class SentinelAgentRunner:
 
         # 2. Intent classification & workflow selection (P3 + P5).
         workflow_name, prediction = self._selector.select(task.request, document)
+        if _resume_approval is not None and (
+            runtime_guard is None or workflow_name != _resume_approval.workflow
+        ):
+            return self._fail(
+                task,
+                agent_state,
+                audit,
+                code="APPROVAL_MISMATCH",
+                message="Approved workflow no longer matches.",
+                retryable=False,
+                workflow=workflow_name,
+            )
+
         agent_state.intent = prediction.intent if prediction is not None else workflow_name
         agent_state.workflow = workflow_name
         audit.record(
@@ -309,6 +356,45 @@ class SentinelAgentRunner:
         )
         self._save_checkpoint(task.id, agent_state)
 
+        if _resume_approval is not None:
+            remaining = [
+                step
+                for step in plan["steps"]
+                if f"{step['step_id']}:{step['action']}" not in agent_state.completed_steps
+            ]
+
+            try:
+                if not remaining:
+                    raise ValueError("No pending step")
+
+                first = remaining[0]
+                first_key = f"{first['step_id']}:{first['action']}"
+                first_args = self._registry.validate_arguments(
+                    first["tool_name"], first["arguments"]
+                ).model_dump(mode="json")
+
+                matches = (
+                    first_key == _resume_approval.step_key
+                    and first["tool_name"] == _resume_approval.tool_name
+                    and canonical_argument_hash(first_args) == _resume_approval.argument_hash
+                    and _approval_step_id(task.id, workflow_name, first, first_args)
+                    == _resume_approval.step_id
+                )
+            except Exception:
+                matches = False
+
+            if not matches:
+                return self._fail(
+                    task,
+                    agent_state,
+                    audit,
+                    code="APPROVAL_MISMATCH",
+                    message="Approved step no longer matches the execution plan.",
+                    retryable=False,
+                    workflow=workflow_name,
+                    plan=plan,
+                )
+
         # Load document bytes lazily from FileStorage if not passed in memory.
         loaded_bytes = document_bytes
         if loaded_bytes is None and document is not None and self._file_storage is not None:
@@ -323,11 +409,13 @@ class SentinelAgentRunner:
 
         def run_selected_workflow(request_text: str, doc_id: UUID | None) -> dict[str, Any]:
             nonlocal workflow_result
-            # Enforce workflow-dependent permissions; unknown workflows are denied by default.
+            # Enforce workflow-dependent permissions; unknown/general workflows are denied in
+            # guarded runs (and whenever a role is active).
             required_perm = _WORKFLOW_PERMISSIONS.get(workflow_name)
             if required_perm is None:
-                raise ToolPolicyDeniedError(f"Unknown workflow '{workflow_name}' is denied.")
-            if effective_role is not None:
+                if runtime_guard is not None or effective_role is not None:
+                    raise ToolPolicyDeniedError(f"Workflow '{workflow_name}' is denied by default.")
+            elif effective_role is not None:
                 perm = self._safety.check_action(effective_role, required_perm)
                 if not perm.allowed:
                     raise ToolPolicyDeniedError(perm.reason)
@@ -340,6 +428,7 @@ class SentinelAgentRunner:
                 llm=self._llm,
                 embedder=self._embedder,
                 retriever=self._retriever,
+                chunk_repository=self._chunk_repository,
                 rag_candidates=list(rag_candidates or ()),
                 authorized_document_ids=authorized_ids,
                 audit_callback=lambda event_type, details: audit.record(
@@ -428,6 +517,11 @@ class SentinelAgentRunner:
                 "safety_pipeline": self._safety,
                 "workflow_processor": run_selected_workflow,
                 "workflow_name": workflow_name,
+                "resume_approval": (
+                    _resume_approval
+                    if _resume_approval is not None and step_key == _resume_approval.step_key
+                    else None
+                ),
                 "result_text": workflow_result.summary if workflow_result is not None else "",
             }
 
@@ -454,7 +548,12 @@ class SentinelAgentRunner:
                     "task_id": str(task.id),
                     "tool_name": call.tool_name,
                     "tool_arguments": validated_args,
+                    "argument_hash": compute_argument_hash(validated_args),
                     "input_hash": guard_input_hash,
+                    "execution_step_id": str(
+                        _approval_step_id(task.id, workflow_name, step, validated_args)
+                    ),
+                    "workflow": workflow_name,
                     "reason": "Tool execution requires approval",
                     "status": ApprovalStatus.PENDING.value,
                     "requested_at": utc_now().isoformat(),
@@ -490,6 +589,7 @@ class SentinelAgentRunner:
                     "task_id": str(task.id),
                     "tool_name": exc.tool_name,
                     "tool_arguments": exc.arguments,
+                    "argument_hash": compute_argument_hash(exc.arguments),
                     "input_hash": exc.input_hash,
                     "reason": exc.reason,
                     "status": ApprovalStatus.PENDING.value,
@@ -796,9 +896,17 @@ class SentinelAgentRunner:
 
         pending = state.pending_approval
         expected_hash = pending["input_hash"]
+        expected_arg_hash = pending.get("argument_hash")
         approval_hash = compute_input_hash(approval.tool_name, approval.tool_arguments)
+        approval_arg_hash = compute_argument_hash(approval.tool_arguments)
+        tool_matches = approval.tool_name == pending.get("tool_name")
+        hash_matches = (
+            approval_arg_hash == expected_arg_hash
+            if expected_arg_hash is not None
+            else approval_hash == expected_hash
+        )
 
-        if approval.task_id != task.id or approval_hash != expected_hash:
+        if approval.task_id != task.id or not tool_matches or not hash_matches:
             audit.record(
                 "agent.approval_mismatch",
                 task_id=task.id,
@@ -861,6 +969,56 @@ class SentinelAgentRunner:
                 workflow=state.workflow,
             )
 
+        resume_approval = None
+
+        if runtime_guard is not None:
+            try:
+                step_id = UUID(pending["execution_step_id"])
+                step_key = f"{pending['step_id']}:{pending['action']}"
+                argument_hash = canonical_argument_hash(approval.tool_arguments)
+
+                matches = (
+                    pending["id"] == approval_id_str
+                    and pending["task_id"] == str(task.id)
+                    and state.task_id == str(task.id)
+                    and state.task_description == task.request
+                    and state.document_id == (str(document.id) if document is not None else None)
+                    and state.current_step == step_key
+                    and step_key not in state.completed_steps
+                    and pending["workflow"] == state.workflow
+                    and isinstance(state.workflow, str)
+                    and argument_hash == pending["argument_hash"]
+                    and approval.decided_by is not None
+                    and approval.decided_by != task.owner_id
+                    and approval.decided_at is not None
+                    and approval.decided_at <= utc_now()
+                    and runtime_guard.approval_repository is not None
+                    and runtime_guard.task.id == task.id
+                    and runtime_guard.user.id == task.owner_id
+                )
+            except Exception:
+                matches = False
+
+            if not matches:
+                return self._fail(
+                    task,
+                    state,
+                    audit,
+                    code="APPROVAL_MISMATCH",
+                    message="Trusted approval binding could not be verified.",
+                    retryable=False,
+                    workflow=state.workflow,
+                )
+
+            resume_approval = _GuardedResumeApproval(
+                approval_id=approval.id,
+                step_id=step_id,
+                step_key=step_key,
+                workflow=state.workflow,
+                tool_name=approval.tool_name,
+                argument_hash=argument_hash,
+            )
+
         state.used_approval_ids.append(approval_id_str)
         state.resume_from_approval()
         self._save_checkpoint(task.id, state)
@@ -871,7 +1029,8 @@ class SentinelAgentRunner:
             document_bytes=document_bytes,
             role=role,
             state=state,
-            approved_hashes={expected_hash},
+            approved_hashes=({expected_hash} if runtime_guard is None else None),
+            _resume_approval=resume_approval,
             cancel_check=cancel_check,
             rag_candidates=rag_candidates,
             runtime_guard=runtime_guard,
@@ -926,6 +1085,15 @@ class SentinelAgentRunner:
                 raw_out = spec.handler(checked_in, context)
                 return self._registry._validate_output(spec, raw_out)
 
+            resume_approval = context.get("resume_approval")
+
+            if resume_approval is not None and (
+                resume_approval.tool_name != call.tool_name
+                or resume_approval.argument_hash != canonical_argument_hash(canonical_args)
+                or resume_approval.workflow != context.get("workflow_name")
+            ):
+                raise RuntimeSafetyError("Approved tool binding mismatch")
+
             start = time.perf_counter()
             output = runtime_guard.execute_tool(
                 call.model_copy(update={"arguments": canonical_args}),
@@ -933,6 +1101,8 @@ class SentinelAgentRunner:
                 authorize_resources=authorize_resources,
                 workflow=context.get("workflow_name"),
                 requires_approval=spec.requires_approval,
+                approval_id=(resume_approval.approval_id if resume_approval is not None else None),
+                step_id=(resume_approval.step_id if resume_approval is not None else None),
             )
             duration_ms = (time.perf_counter() - start) * 1000.0
             executed_hashes.add(input_hash)
@@ -946,7 +1116,9 @@ class SentinelAgentRunner:
                 safe_to_retry=spec.safe_to_retry,
             )
 
-        if not spec.safe_to_retry:
+        if not spec.safe_to_retry or (
+            runtime_guard is not None and context.get("resume_approval") is not None
+        ):
             return invoke()
 
         wrapped = retry(self._config.retry_config, safe_to_retry=True)(invoke)
