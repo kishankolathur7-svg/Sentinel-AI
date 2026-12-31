@@ -4,11 +4,17 @@ import json
 from collections.abc import Callable
 from copy import deepcopy
 from typing import Any
+from uuid import UUID
 
 from app.auth.models import CurrentUser
 from app.core.interfaces import PolicyDecision, PolicyOutcome, ToolCall
 from app.core.repositories import AuditRepository
 from app.evaluation.output_evaluator import SentinelOutputEvaluator
+from app.safety.approval_security import canonical_argument_hash
+from app.safety.execution_approval import (
+    ExecutionApproval,
+    ExecutionApprovalRepository,
+)
 from app.safety.policy_engine import ExecutionContext, SentinelPolicyEngine
 from app.safety.safety_pipeline import safety_pipeline
 from app.safety.structured_output import validate_structured_output
@@ -39,6 +45,7 @@ class RuntimeGuard:
         user: CurrentUser,
         task: Task,
         audit_repository: AuditRepository,
+        approval_repository: ExecutionApprovalRepository | None = None,
     ) -> None:
         if user.id != task.owner_id:
             raise RuntimeSafetyError("Task ownership mismatch")
@@ -46,6 +53,7 @@ class RuntimeGuard:
         self.user = user
         self.task = task
         self.audit_repository = audit_repository
+        self.approval_repository = approval_repository
 
         self.policy = SentinelPolicyEngine(
             ExecutionContext(
@@ -162,6 +170,8 @@ class RuntimeGuard:
         *,
         executor: Callable[[dict[str, Any]], dict[str, Any]],
         authorize_resources: Callable[[ToolCall], bool],
+        approval_id: UUID | None = None,
+        step_id: UUID | None = None,
     ) -> dict[str, Any]:
         self.check_input()
 
@@ -241,12 +251,45 @@ class RuntimeGuard:
 
         self.check_input()
 
-        if decision.outcome is PolicyOutcome.NEEDS_APPROVAL:
+        if decision.outcome is PolicyOutcome.NEEDS_APPROVAL or approval_id is not None:
+            if (
+                self.approval_repository is None
+                or not isinstance(approval_id, UUID)
+                or not isinstance(step_id, UUID)
+            ):
+                self._audit(
+                    "safety.tool_approval_required",
+                    {"stage": "policy"},
+                )
+                raise ApprovalRequiredError()
+
+            try:
+                binding = ExecutionApproval(
+                    approval_id=approval_id,
+                    actor_id=self.user.id,
+                    task_id=self.task.id,
+                    step_id=step_id,
+                    tool_name=call.tool_name,
+                    argument_hash=canonical_argument_hash(approved_arguments),
+                )
+                consumed = self.approval_repository.consume_authorized(binding)
+            except Exception:
+                self._block_tool(
+                    "approval_verification",
+                    "Approval verification failed",
+                )
+
+            if consumed is not True:
+                self._block_tool(
+                    "approval_rejected",
+                    "Approval is invalid or already consumed",
+                )
+
+            self.check_input()
             self._audit(
-                "safety.tool_approval_required",
-                {"stage": "policy"},
+                "safety.tool_approval_consumed",
+                {"passed": True},
             )
-            raise ApprovalRequiredError()
 
         self._audit(
             "safety.tool_authorized",
