@@ -15,11 +15,13 @@ from sqlalchemy import (
     Index,
     Integer,
     MetaData,
+    String,
     Table,
     Text,
     UniqueConstraint,
     Uuid,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 
@@ -73,6 +75,12 @@ tasks = Table(
     UniqueConstraint("owner_id", "idempotency_key", name="uq_tasks_owner_id_idempotency_key"),
     Index("ix_tasks_owner_id_created_at_id", "owner_id", "created_at", "id"),
     Index("ix_tasks_document_id", "document_id"),
+    # Only the few tasks that wait or run, so it stays small.
+    Index(
+        "ix_tasks_unfinished",
+        "updated_at",
+        postgresql_where=text("status IN ('QUEUED', 'RUNNING')"),
+    ),
 )
 
 # A trigger, made in the first migration, refuses every change to saved events.
@@ -95,6 +103,11 @@ audit_events = Table(
     Index("uq_audit_events_sequence", "sequence", unique=True),
     Index("ix_audit_events_created_at_id", "created_at", "id"),
     Index("ix_audit_events_task_id_created_at", "task_id", "created_at"),
+    Index("ix_audit_events_event_type_created_at_id", "event_type", "created_at", "id"),
+    # The search looks in all of these. If one has no index, it must read every event.
+    Index("ix_audit_events_trace_id", "trace_id"),
+    Index("ix_audit_events_actor_id", "actor_id"),
+    Index("ix_audit_events_document_id", "document_id"),
 )
 
 # --- Tables from section 14 of the handbook ---
@@ -243,6 +256,37 @@ approvals = Table(
     ),
     Index("ix_approvals_task_id", "task_id"),
     Index("ix_approvals_step_id", "step_id"),
+)
+
+# P4: an approval that can be used once (app/safety/postgres_approval_security.py). Nothing adds
+# rows yet. Migration 0008 made this table, so its rules have the names that PostgreSQL chose.
+p4_execution_approvals = Table(
+    "p4_execution_approvals",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("actor_id", Uuid, nullable=False),
+    Column("task_id", Uuid, nullable=False),
+    Column("tool_name", Text, nullable=False),
+    Column("argument_hash", String(64), nullable=False),
+    Column("status", String(16), nullable=False, server_default="PENDING"),
+    Column(
+        "requested_at",
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    ),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("decided_at", DateTime(timezone=True), nullable=True),
+    Column("decided_by", Uuid, nullable=True),
+    Column("consumed_at", DateTime(timezone=True), nullable=True),
+    CheckConstraint(
+        "status IN ('PENDING', 'APPROVED', 'REJECTED', 'EXPIRED')",
+        name="p4_execution_approvals_status_check",
+    ),
+    CheckConstraint("expires_at > requested_at", name="p4_execution_approvals_check"),
+    CheckConstraint(
+        "consumed_at IS NULL OR status = 'APPROVED'", name="p4_execution_approvals_check1"
+    ),
 )
 
 # P3: signed proof of how far a chain of audit events reached. Used with the hash chain.

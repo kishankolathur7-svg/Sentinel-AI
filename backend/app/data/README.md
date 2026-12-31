@@ -12,8 +12,8 @@ The API tests run on both.
 ## Vector search
 
 `ChunkRepository.search()` finds the pieces of a person's files that are most similar to a question.
-`FileAnswers` uses it for every answer. `ChunkRetriever` is the `Retriever` for P5's agent;
-`worker/main.py` creates it.
+`FileAnswers` uses it for every answer, and P5's agent for `document_qa`, with P4's protection.
+`ChunkRetriever` offers the same search as a `Retriever`. The worker does not need it any more.
 
 - It only reads files of the given owner. `_select_chunks()` is the one place that decides this.
 - It compares every piece of that owner, so it always finds the best ones. An index such as HNSW can

@@ -10,9 +10,9 @@ from threading import Event
 
 from app.agents.executor import AgentRunnerConfig, SentinelAgentRunner
 from app.core.config import Settings
+from app.core.memory_repositories import LocalFileStorage
 from app.core.mocks import MockPolicyEngine
-from app.data.chunk_retriever import ChunkRetriever
-from app.data.postgres_repositories import PostgresChunkRepository
+from app.data.postgres_repositories import PostgresAuditRepository, PostgresChunkRepository
 from app.database.engine import make_engine
 from app.nlp.intent_classifier import ModelUnavailableError, TrainedIntentClassifier
 from app.services.ai import make_ai
@@ -59,7 +59,9 @@ def create_worker(
         intent_classifier=load_intent_classifier(),
         llm=ai.llm,
         embedder=ai.embedder,
-        retriever=ChunkRetriever(ai.embedder, PostgresChunkRepository(engine)),
+        chunk_repository=PostgresChunkRepository(engine),
+        file_storage=LocalFileStorage(app_settings.artifact_path),  # the same folder as the API
+        audit_repository=PostgresAuditRepository(engine),
         checkpoint_store=checkpoint_store,
         config=AgentRunnerConfig(
             max_steps=config.max_steps,

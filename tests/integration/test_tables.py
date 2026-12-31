@@ -80,6 +80,11 @@ def make_approval(task_id, step_id, **changes):
     return values | changes
 
 
+def test_no_table_is_public(engine):
+    """Supabase can publish the schema `public` through its own web API."""
+    assert inspect(engine).get_table_names(schema="public") == []
+
+
 def test_every_table_exists(engine):
     assert set(inspect(engine).get_table_names(schema=SCHEMA)) == {
         "admins",
@@ -93,6 +98,7 @@ def test_every_table_exists(engine):
         "chunks",
         "documents",
         "jobs",
+        "p4_execution_approvals",
         "task_steps",
         "tasks",
         "users",

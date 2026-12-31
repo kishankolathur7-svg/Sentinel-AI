@@ -1,19 +1,25 @@
 """Things only a real database can prove. Skipped unless TEST_DATABASE_URL is set."""
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 import pytest
 from alembic import command
 from fastapi.testclient import TestClient
-from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy import insert, text
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.core.audit import new_audit_event
 from app.core.config import Settings
 from app.data.postgres_repositories import PostgresTaskRepository
+from app.database.tables import SCHEMA, metadata, p4_execution_approvals
 from app.main import create_app, stop_background_work
+from app.rag.contracts import ChunkRecord
+from app.safety.approval_security import ApprovalBinding
+from app.safety.postgres_approval_security import PostgresApprovalConsumer
 from app.schemas.common import utc_now
+from app.schemas.document import ContentType, Document, DocumentStatus
 from app.schemas.error import ErrorDetail
 from app.schemas.task import Task, TaskStatus
 
@@ -180,8 +186,177 @@ def test_events_of_one_task_are_oldest_first(app, alice, create_task, finished):
     ]
 
 
+def make_document(owner_id):
+    return Document(
+        id=uuid4(),
+        owner_id=owner_id,
+        filename="a.txt",
+        content_type=ContentType.TXT,
+        size_bytes=1,
+        sha256="0" * 64,
+        status=DocumentStatus.UNREAD,
+        error=None,
+        created_at=utc_now(),
+    )
+
+
+def test_a_file_never_changes_without_its_audit_events(app):
+    repos, document = app.state.repositories, make_document(uuid4())
+    repos.documents.add(document)
+    repos.chunks.replace(document, [ChunkRecord(document.id, 0, "text", [1.0], "m")])
+    event = new_audit_event("document.x", actor_id=None, trace_id="t", details={})
+    repos.audit.add(event)
+
+    with pytest.raises(DBAPIError):  # an event cannot be saved twice
+        repos.documents.set_status(document.id, DocumentStatus.READY, events=[event])
+    with pytest.raises(DBAPIError):
+        repos.documents.delete(document.id, document.owner_id, events=[event])
+
+    assert repos.documents.get(document.id, document.owner_id) == document
+    assert len(repos.chunks.list(document.owner_id, "m", document_id=None)) == 1
+
+
+def test_different_work_on_the_same_file_at_the_same_moment(app):
+    """The database stops one of two transactions that wait for each other. That must not happen."""
+    repos, owner_id = app.state.repositories, uuid4()
+    files = [make_document(owner_id) for _ in range(12)]
+    for document in files:
+        repos.documents.add(document)
+
+    def event(name):
+        return new_audit_event(name, actor_id=owner_id, trace_id="t", details={})
+
+    def read(document):
+        pieces = [ChunkRecord(document.id, n, "text", [1.0], "m") for n in range(5)]
+        repos.chunks.replace(document, pieces)
+        repos.documents.set_status(document.id, DocumentStatus.READY, events=[event("read")])
+
+    def ask(document):
+        task = make_task(owner_id, document_id=document.id)
+        try:
+            repos.tasks.create(task, str(task.id), events=[event("ask")])
+        except IntegrityError:  # the file was deleted first
+            return
+        running = task.model_copy(update={"status": TaskStatus.RUNNING})
+        repos.tasks.update(running, only_if=TaskStatus.QUEUED, events=[event("run")])
+
+    def remove(document):
+        repos.documents.delete(document.id, owner_id, events=[event("remove")])
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        work = [
+            pool.submit(action, document)
+            for document in files
+            for action in (read, ask, ask, remove, ask, read)
+        ]
+        for done in work:
+            done.result(timeout=30)
+
+    assert repos.documents.list(owner_id, after=None, limit=50) == []
+    assert repos.chunks.list(owner_id, "m", document_id=None) == []
+    numbers = [event.sequence for event in repos.audit.read_chain()]
+    assert numbers == list(range(1, len(numbers) + 1))
+
+
+@pytest.fixture
+def approval(engine):
+    now = utc_now()
+    values = {
+        "id": uuid4(),
+        "actor_id": uuid4(),
+        "task_id": uuid4(),
+        "tool_name": "csv_analyzer",
+        "status": "APPROVED",
+        "requested_at": now - timedelta(minutes=2),
+        "expires_at": now + timedelta(minutes=5),
+        "decided_at": now - timedelta(minutes=1),
+        "decided_by": uuid4(),
+    }
+    binding = ApprovalBinding.create(
+        actor_id=values["actor_id"],
+        task_id=values["task_id"],
+        tool_name="csv_analyzer",
+        arguments={"a": 1},
+    )
+    values["argument_hash"] = binding.argument_hash
+
+    def add(**changes):
+        with engine.begin() as db:
+            db.execute(insert(p4_execution_approvals).values(values | changes))
+        return values["id"], binding
+
+    return add
+
+
+def test_an_approval_works_only_once(engine, approval):
+    approval_id, binding = approval()
+    consumer = PostgresApprovalConsumer(engine)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        used = pool.map(lambda _: consumer.consume(approval_id, binding, now=utc_now()), range(16))
+
+    assert list(used).count(True) == 1
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"status": "PENDING"},
+        {"status": "REJECTED"},
+        {"argument_hash": "0" * 64},
+        {"tool_name": "other"},
+        {"actor_id": uuid4()},
+        {"decided_by": None},
+        {"expires_at": utc_now() - timedelta(minutes=1)},
+    ],
+)
+def test_a_wrong_approval_does_not_work(engine, approval, changes):
+    approval_id, binding = approval(**changes)
+
+    assert not PostgresApprovalConsumer(engine).consume(approval_id, binding, now=utc_now())
+
+
 def test_migrations_match_the_tables_in_the_code(alembic_config):
     command.check(alembic_config)
+
+
+def test_migrations_make_the_same_rules_as_the_code(engine):
+    """Alembic does not compare checks, defaults and the condition of an index."""
+    rules = text("""
+        SELECT conrelid::regclass::text || ' ' || conname || ' ' || pg_get_constraintdef(oid)
+        FROM pg_constraint WHERE CAST(CAST(connamespace AS regnamespace) AS text) = :schema
+        UNION ALL SELECT indexdef FROM pg_indexes WHERE schemaname = :schema
+        UNION ALL SELECT concat_ws(' ', table_name, column_name, data_type, is_nullable,
+                                   character_maximum_length, column_default)
+        FROM information_schema.columns WHERE table_schema = :schema
+    """)
+
+    def read(db, schema):
+        found = db.scalars(rules, {"schema": schema})
+        return {rule.replace(f"{schema}.", "") for rule in found if "alembic_version" not in rule}
+
+    with engine.connect() as db:
+        db.execute(text("CREATE SCHEMA from_code"))
+        metadata.create_all(db.execution_options(schema_translate_map={SCHEMA: "from_code"}))
+        from_code, from_migrations = read(db, "from_code"), read(db, SCHEMA)
+        db.rollback()
+
+    assert from_migrations == from_code
+
+
+def test_old_approvals_survive_the_move(alembic_config, engine):
+    command.downgrade(alembic_config, "0010")
+    with engine.begin() as db:
+        db.execute(
+            text(
+                "INSERT INTO public.p4_execution_approvals "
+                "(id, actor_id, task_id, tool_name, argument_hash, expires_at) "
+                "SELECT i, i, i, 'x', 'y', now() + interval '1 hour' FROM gen_random_uuid() i"
+            )
+        )
+    command.upgrade(alembic_config, "head")
+    with engine.connect() as db:
+        assert db.scalar(text("SELECT count(*) FROM app.p4_execution_approvals")) == 1
 
 
 def test_files_added_before_their_status_was_recorded(alembic_config, engine):

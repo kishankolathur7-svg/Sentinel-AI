@@ -24,7 +24,7 @@ class PostgresApprovalConsumer:
             raise ValueError("Timezone-aware timestamp required")
 
         statement = text("""
-            UPDATE p4_execution_approvals
+            UPDATE app.p4_execution_approvals
             SET consumed_at = CURRENT_TIMESTAMP
             WHERE id = :approval_id
               AND actor_id = :actor_id

@@ -33,7 +33,11 @@ All times come from the clock of the database, because the clocks of two compute
 - Nothing calls `enqueue_queued_tasks()`. The API runs all tasks itself (`TaskRunner`), and this
   worker still denies every tool. When P5 connects the policy engine, P1 and P5 must decide which of
   the two runs the tasks.
-- The worker does not save audit events when a task starts or ends. The API does.
+- `RuntimeGuard` is not connected. It would also stop every file with an email address or more than
+  20,000 characters (see `backend/app/data/README.md`).
+
+The worker reads the uploaded files from `ARTIFACT_ROOT`, so it needs the same folder as the API.
+`tests/e2e/test_data_pipeline.py` tests the whole way from the upload to the answer of the worker.
 
 ## Environment Variables
 

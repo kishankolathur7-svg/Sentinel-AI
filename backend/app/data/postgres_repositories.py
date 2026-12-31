@@ -296,10 +296,12 @@ class PostgresChunkRepository:
 
     def replace(self, document: Document, records: list[ChunkRecord]) -> None:
         rows = [{"id": uuid4(), **vars(record)} for record in records]
+        # Two servers can read the same file at the same moment. The lock lets the second one wait.
+        # `key_share` still lets people make tasks about this file.
         still_there = (
             select(documents.c.id)
             .where(documents.c.id == document.id)
-            .with_for_update(read=True, key_share=True)
+            .with_for_update(key_share=True)
         )
         with self._engine.begin() as db:
             if db.execute(still_there).one_or_none() is None:
