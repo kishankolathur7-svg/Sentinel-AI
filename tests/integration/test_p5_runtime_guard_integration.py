@@ -16,7 +16,9 @@ from app.core.memory_repositories import (
     InMemoryDocumentRepository,
     InMemoryTaskRepository,
 )
+from app.safety.policy_engine import SentinelPolicyEngine
 from app.safety.runtime_guard import RuntimeGuard
+from app.safety.trusted_tool_permissions import resolve_tool_permission
 from app.schemas.approval import Approval, ApprovalStatus
 from app.schemas.common import utc_now
 from app.schemas.document import ContentType, Document, DocumentStatus
@@ -38,7 +40,20 @@ class NeedsApprovalOncePolicy:
     def __init__(self, context) -> None:
         self.context = context
 
-    def check(self, call: ToolCall) -> PolicyDecision:
+    def check(
+        self,
+        call: ToolCall,
+        *,
+        workflow: str | None = None,
+    ) -> PolicyDecision:
+        decision = SentinelPolicyEngine(self.context).check(
+            call,
+            workflow=workflow,
+        )
+
+        if decision.outcome is PolicyOutcome.DENY:
+            return decision
+
         if call.tool_name == "task_processor":
             return PolicyDecision(
                 outcome=PolicyOutcome.NEEDS_APPROVAL,
@@ -54,9 +69,21 @@ class RegistryAlignedPolicy:
         self.context = context
         self._permissions = permissions
 
-    def check(self, call: ToolCall) -> PolicyDecision:
+    def check(
+        self,
+        call: ToolCall,
+        *,
+        workflow: str | None = None,
+    ) -> PolicyDecision:
         if call.tool_name not in self._permissions:
             return PolicyDecision(outcome=PolicyOutcome.DENY, reason="Unknown tool")
+
+        if self.context is not None:
+            return SentinelPolicyEngine(self.context).check(
+                call,
+                workflow=workflow,
+            )
+
         return PolicyDecision(outcome=PolicyOutcome.ALLOW, reason="Allowed")
 
 
@@ -152,17 +179,71 @@ def test_runtime_guard_approval_required_pauses_in_waiting_approval():
 
 
 def test_runtime_guard_denies_unregistered_tool_safely():
+    from unittest.mock import Mock
+
+    import pytest
+
+    from app.safety.runtime_guard import RuntimeSafetyError
+
     user, task, doc, content = make_user_task_doc("Analyze this CSV file")
     audit_repo = InMemoryAuditRepository()
     guard = RuntimeGuard(user=user, task=task, audit_repository=audit_repo)
-    # Use P4's unmodified provisional SentinelPolicyEngine (does not register P5 tool names).
-    runner = SentinelAgentRunner()
-    result = runner.execute(task, doc, document_bytes=content, runtime_guard=guard)
 
-    assert result["status"] == TaskStatus.FAILED.value
-    assert result["error"]["code"] == "RUNTIME_SAFETY_BLOCKED"
-    event_types = [e.event_type for e in audit_repo.list_for_task(task.id)]
+    call = ToolCall(
+        task_id=task.id,
+        tool_name="unregistered_tool",
+        arguments={},
+    )
+
+    executor = Mock()
+
+    assert resolve_tool_permission(call.tool_name) is None
+
+    with pytest.raises(RuntimeSafetyError, match="Tool execution denied"):
+        guard.execute_tool(
+            call,
+            executor=executor,
+            authorize_resources=lambda call: True,
+        )
+
+    executor.assert_not_called()
+
+    event_types = [event.event_type for event in audit_repo.list_for_task(task.id)]
+
     assert "safety.tool_blocked" in event_types
+
+
+def test_runner_uses_real_trusted_policy():
+    user, task, doc, content = make_user_task_doc("Analyze this CSV file")
+
+    audit_repo = InMemoryAuditRepository()
+    doc_repo = make_doc_repo(audit_repo)
+    doc_repo.add(doc)
+
+    guard = RuntimeGuard(
+        user=user,
+        task=task,
+        audit_repository=audit_repo,
+    )
+
+    runner = SentinelAgentRunner()
+
+    result = runner.execute(
+        task,
+        doc,
+        document_bytes=content,
+        runtime_guard=guard,
+        document_repository=doc_repo,
+    )
+
+    assert result["status"] == TaskStatus.SUCCEEDED.value, result["error"]
+    assert result["evaluation"]["passed"] is True
+
+    event_types = [event.event_type for event in audit_repo.list_for_task(task.id)]
+
+    assert "safety.tool_authorized" in event_types
+    assert "safety.tool_output_passed" in event_types
+    assert "evaluation.runtime_passed" in event_types
 
 
 def test_resource_authorizer_is_non_mutating_and_enforces_repository_ownership():
