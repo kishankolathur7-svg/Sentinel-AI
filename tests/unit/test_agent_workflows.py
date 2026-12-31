@@ -187,3 +187,72 @@ def test_unsupported_and_general_task_workflows():
     general = run_general_task(WorkflowContext(task=task))
     assert general.is_mock is True
     assert general.workflow == "general_task"
+
+
+def test_document_qa_uses_chunk_repository_with_single_embedding():
+    from app.rag.contracts import StoredChunk
+
+    class CountingEmbedder:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def embed(self, text: str) -> EmbeddingResponse:
+            self.calls += 1
+            return EmbeddingResponse(vector=[1.0, 0.0], model="fake-embed", is_mock=True)
+
+    class FakeChunkRepository:
+        def __init__(self, items: list[StoredChunk]) -> None:
+            self.items = items
+            self.received_document_id = None
+            self.received_owner_id = None
+
+        def search(self, owner_id, embedding_model, question, *, document_id, limit):
+            self.received_owner_id = owner_id
+            self.received_document_id = document_id
+            return self.items[:limit]
+
+    task, doc, content = make_task_and_doc("What does Sentinel-AI do?")
+    other_doc_id = uuid4()
+    embedder = CountingEmbedder()
+    repo = FakeChunkRepository(
+        [
+            StoredChunk(
+                document_id=other_doc_id,
+                ordinal=0,
+                text="Unauthorized chunk from another document.",
+                embedding=[1.0, 0.0],
+                embedding_model="fake-embed",
+            ),
+            StoredChunk(
+                document_id=doc.id,
+                ordinal=0,
+                text="Sentinel-AI runs safe workflows.",
+                embedding=[1.0, 0.0],
+                embedding_model="fake-embed",
+            ),
+        ]
+    )
+    audit_events: list[tuple[str, dict]] = []
+
+    result = run_document_qa(
+        WorkflowContext(
+            task=task,
+            document=doc,
+            document_bytes=content,
+            embedder=embedder,
+            llm=FakeLLM(),
+            chunk_repository=repo,
+            authorized_document_ids={doc.id},
+            audit_callback=lambda event_type, details: audit_events.append((event_type, details)),
+        )
+    )
+
+    assert result.workflow == "document_qa"
+    assert result.data["protected_rag"] is True
+    assert result.summary == "Sentinel-AI runs safe workflows."
+    assert result.sources == [{"document_id": str(doc.id), "score": 1.0}]
+    assert repo.received_owner_id == task.owner_id
+    assert repo.received_document_id == doc.id
+    # Query must be embedded exactly once (reused inside run_safe_rag_workflow).
+    assert embedder.calls == 1
+    assert any(event_type == "safety.rag_passed" for event_type, _ in audit_events)

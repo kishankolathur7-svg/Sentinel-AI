@@ -1,10 +1,24 @@
 """Safe document question-answering workflow integrating P2 RAG and P4 safety."""
 
-from app.core.interfaces import RetrievedChunk
+from app.core.interfaces import Embedder, EmbeddingResponse, RetrievedChunk
 from app.rag.answering import answer_with_context
 from app.rag.safe_workflow import run_safe_rag_workflow
 from app.tools.builtins import extract_document_text
 from app.workflows.common import WorkflowContext, WorkflowResult
+
+
+class _CachedQueryEmbedder:
+    """Single-query memoizing wrapper so retrieval and run_safe_rag_workflow share 1 embedding."""
+
+    def __init__(self, embedder: Embedder, query: str, response: EmbeddingResponse) -> None:
+        self._embedder = embedder
+        self._query = query
+        self._response = response
+
+    def embed(self, text: str) -> EmbeddingResponse:
+        if text == self._query:
+            return self._response
+        return self._embedder.embed(text)
 
 
 def run_document_qa(context: WorkflowContext) -> WorkflowResult:
@@ -15,7 +29,69 @@ def run_document_qa(context: WorkflowContext) -> WorkflowResult:
     if document is not None and document.owner_id != task.owner_id:
         raise ValueError("Document does not belong to the task owner.")
 
-    # Priority 1: P4-approved safe RAG workflow when embedder, LLM, and candidates exist.
+    # Priority 1: Persistent ChunkRepository -> run_safe_rag_workflow() (single embedding).
+    if (
+        context.chunk_repository is not None
+        and context.embedder is not None
+        and context.llm is not None
+    ):
+        question_embedding = context.embedder.embed(task.request)
+        doc_filter = document.id if document is not None else None
+        stored_chunks = context.chunk_repository.search(
+            task.owner_id,
+            question_embedding.model,
+            question_embedding.vector,
+            document_id=doc_filter,
+            limit=5,
+        )
+        if context.authorized_document_ids is not None:
+            authorized_ids = set(context.authorized_document_ids)
+        elif document is not None:
+            authorized_ids = {document.id}
+        else:
+            authorized_ids = {chunk.document_id for chunk in stored_chunks}
+
+        scoped_candidates = [
+            (
+                RetrievedChunk(document_id=chunk.document_id, text=chunk.text, score=0.0),
+                chunk.embedding,
+            )
+            for chunk in stored_chunks
+            if chunk.document_id in authorized_ids
+        ]
+        if not scoped_candidates:
+            raise ValueError("No authorized document chunks available for retrieval.")
+
+        def _audit_persistent(event_type: str, details: dict) -> None:
+            if context.audit_callback is not None:
+                context.audit_callback(event_type, details)
+
+        rag_result = run_safe_rag_workflow(
+            query=task.request,
+            embedder=_CachedQueryEmbedder(context.embedder, task.request, question_embedding),
+            llm=context.llm,
+            candidates=scoped_candidates,
+            authorized_document_ids=authorized_ids,
+            audit=_audit_persistent,
+        )
+        sources = [
+            {"document_id": str(src.document_id), "score": round(src.score, 4)}
+            for src in rag_result.sources
+        ]
+        return WorkflowResult(
+            workflow="document_qa",
+            intent="document_qa",
+            summary=rag_result.answer.text,
+            data={
+                "model": rag_result.answer.model,
+                "source_count": len(sources),
+                "protected_rag": True,
+            },
+            sources=sources,
+            is_mock=rag_result.answer.is_mock,
+        )
+
+    # Priority 2: Pre-loaded rag_candidates -> run_safe_rag_workflow().
     if context.embedder is not None and context.llm is not None and context.rag_candidates:
         if context.authorized_document_ids is not None:
             authorized_ids = set(context.authorized_document_ids)

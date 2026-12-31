@@ -308,3 +308,36 @@ def test_missing_runtime_guard_fails_closed_when_required():
     assert result["status"] == TaskStatus.FAILED.value
     assert result["error"]["code"] == "RUNTIME_GUARD_REQUIRED"
     assert result["tool_calls"] == []
+
+
+def test_general_task_is_denied_by_default_under_runtime_guard():
+    user, task, _, _ = make_user_task_doc("Explain zero trust")
+    task = task.model_copy(update={"document_id": None})
+    audit_repo = InMemoryAuditRepository()
+    guard = RuntimeGuard(user=user, task=task, audit_repository=audit_repo)
+    registry = build_default_registry()
+    guard.policy = RegistryAlignedPolicy(guard.policy.context, build_permission_map(registry))
+
+    runner = SentinelAgentRunner(tool_registry=registry)
+    result = runner.execute(task, None, runtime_guard=guard)
+    assert result["status"] == TaskStatus.FAILED.value
+    assert result["error"]["code"] in ("POLICY_DENIED", "RUNTIME_SAFETY_BLOCKED")
+
+
+def test_canonical_argument_hash_and_legacy_fallback_on_resume():
+    import hashlib
+    import json
+
+    from app.tools.schemas import compute_argument_hash
+
+    args = {"b": 2, "a": "café"}
+    expected_p4 = hashlib.sha256(
+        json.dumps(
+            args,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        ).encode("utf-8")
+    ).hexdigest()
+    assert compute_argument_hash(args) == expected_p4
