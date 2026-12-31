@@ -33,7 +33,7 @@ from app.core.interfaces import (
     ToolCall,
 )
 from app.core.mocks import MockPolicyEngine
-from app.core.repositories import AuditRepository, DocumentRepository, FileStorage
+from app.core.repositories import AuditRepository, ChunkRepository, DocumentRepository, FileStorage
 from app.reliability.exceptions import (
     OperationTimeoutError,
     RetryExhaustedError,
@@ -64,7 +64,7 @@ from app.tools.registry import (
     ToolPolicyDeniedError,
     ToolRegistry,
 )
-from app.tools.schemas import compute_input_hash
+from app.tools.schemas import compute_argument_hash, compute_input_hash
 from app.workflows.common import WorkflowContext, WorkflowResult
 from app.workflows.csv_analysis import run_csv_analysis
 from app.workflows.document_qa import run_document_qa
@@ -83,12 +83,12 @@ _WORKFLOW_HANDLERS: dict[str, Callable[[WorkflowContext], WorkflowResult]] = {
 }
 
 # Workflow-dependent permissions enforced when task_processor dispatches internal workflows.
+# general_task is intentionally omitted so guarded/production runs deny it by default.
 _WORKFLOW_PERMISSIONS: dict[str, str] = {
     "document_qa": "read_data",
     "document_summarization": "read_data",
     "csv_analysis": "read_data",
     "report_generation": "generate_report",
-    "general_task": "read_data",
 }
 
 
@@ -141,6 +141,7 @@ class SentinelAgentRunner:
         llm: LLMGateway | None = None,
         embedder: Embedder | None = None,
         retriever: Retriever | None = None,
+        chunk_repository: ChunkRepository | None = None,
         file_storage: FileStorage | None = None,
         audit_repository: AuditRepository | None = None,
         checkpoint_store: CheckpointStore | None = None,
@@ -160,6 +161,7 @@ class SentinelAgentRunner:
         self._llm = llm
         self._embedder = embedder
         self._retriever = retriever
+        self._chunk_repository = chunk_repository
         self._file_storage = file_storage
         self._audit_repository = audit_repository
         self._checkpoints = checkpoint_store
@@ -323,11 +325,13 @@ class SentinelAgentRunner:
 
         def run_selected_workflow(request_text: str, doc_id: UUID | None) -> dict[str, Any]:
             nonlocal workflow_result
-            # Enforce workflow-dependent permissions; unknown workflows are denied by default.
+            # Enforce workflow-dependent permissions; unknown/general workflows are denied in
+            # guarded runs (and whenever a role is active).
             required_perm = _WORKFLOW_PERMISSIONS.get(workflow_name)
             if required_perm is None:
-                raise ToolPolicyDeniedError(f"Unknown workflow '{workflow_name}' is denied.")
-            if effective_role is not None:
+                if runtime_guard is not None or effective_role is not None:
+                    raise ToolPolicyDeniedError(f"Workflow '{workflow_name}' is denied by default.")
+            elif effective_role is not None:
                 perm = self._safety.check_action(effective_role, required_perm)
                 if not perm.allowed:
                     raise ToolPolicyDeniedError(perm.reason)
@@ -340,6 +344,7 @@ class SentinelAgentRunner:
                 llm=self._llm,
                 embedder=self._embedder,
                 retriever=self._retriever,
+                chunk_repository=self._chunk_repository,
                 rag_candidates=list(rag_candidates or ()),
                 authorized_document_ids=authorized_ids,
                 audit_callback=lambda event_type, details: audit.record(
@@ -453,6 +458,7 @@ class SentinelAgentRunner:
                     "task_id": str(task.id),
                     "tool_name": call.tool_name,
                     "tool_arguments": validated_args,
+                    "argument_hash": compute_argument_hash(validated_args),
                     "input_hash": guard_input_hash,
                     "reason": "Tool execution requires approval",
                     "status": ApprovalStatus.PENDING.value,
@@ -489,6 +495,7 @@ class SentinelAgentRunner:
                     "task_id": str(task.id),
                     "tool_name": exc.tool_name,
                     "tool_arguments": exc.arguments,
+                    "argument_hash": compute_argument_hash(exc.arguments),
                     "input_hash": exc.input_hash,
                     "reason": exc.reason,
                     "status": ApprovalStatus.PENDING.value,
@@ -795,9 +802,17 @@ class SentinelAgentRunner:
 
         pending = state.pending_approval
         expected_hash = pending["input_hash"]
+        expected_arg_hash = pending.get("argument_hash")
         approval_hash = compute_input_hash(approval.tool_name, approval.tool_arguments)
+        approval_arg_hash = compute_argument_hash(approval.tool_arguments)
+        tool_matches = approval.tool_name == pending.get("tool_name")
+        hash_matches = (
+            approval_arg_hash == expected_arg_hash
+            if expected_arg_hash is not None
+            else approval_hash == expected_hash
+        )
 
-        if approval.task_id != task.id or approval_hash != expected_hash:
+        if approval.task_id != task.id or not tool_matches or not hash_matches:
             audit.record(
                 "agent.approval_mismatch",
                 task_id=task.id,

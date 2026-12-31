@@ -6,6 +6,7 @@ from typing import Any
 from uuid import UUID
 
 from app.core.interfaces import Embedder, LLMGateway, RetrievedChunk, Retriever
+from app.core.repositories import ChunkRepository
 from app.safety.safety_pipeline import SafetyPipeline
 from app.schemas.document import Document
 from app.schemas.task import Task
@@ -22,6 +23,7 @@ class WorkflowContext:
     llm: LLMGateway | None = None
     embedder: Embedder | None = None
     retriever: Retriever | None = None
+    chunk_repository: ChunkRepository | None = None
     rag_candidates: list[tuple[RetrievedChunk, list[float]]] = field(default_factory=list)
     authorized_document_ids: set[UUID] | None = None
     audit_callback: Callable[[str, dict[str, Any]], None] | None = None
