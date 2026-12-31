@@ -12,7 +12,7 @@ from app.tools.registry import (
     ToolSpec,
     UnknownToolError,
 )
-from app.tools.schemas import compute_input_hash
+from app.tools.schemas import compute_argument_hash, compute_input_hash
 
 __all__ = [
     "ApprovalRequiredError",
@@ -26,6 +26,7 @@ __all__ = [
     "UnknownToolError",
     "analyze_csv_content",
     "build_default_registry",
+    "compute_argument_hash",
     "compute_input_hash",
     "extract_document_text",
 ]

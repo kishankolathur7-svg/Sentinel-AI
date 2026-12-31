@@ -10,10 +10,29 @@ from pydantic import Field
 from app.schemas.common import Contract
 
 
-def compute_input_hash(tool_name: str, arguments: dict[str, Any]) -> str:
-    """Compute a deterministic SHA-256 hash tying a decision to one exact tool call.
+def compute_argument_hash(arguments: dict[str, Any]) -> str:
+    """Compute P4-compatible SHA-256 hash of canonical tool arguments only.
 
-    Matches the ``input_hash`` column on ``app.task_steps`` and ``app.approvals``.
+    Matches ``app.safety.approval_security.canonical_argument_hash(arguments)``.
+    ``tool_name`` is validated and bound separately.
+    """
+    if not isinstance(arguments, dict):
+        raise ValueError("Tool arguments must be an object.")
+    payload = json.dumps(
+        arguments,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def compute_input_hash(tool_name: str, arguments: dict[str, Any]) -> str:
+    """Compute a deterministic SHA-256 replay key binding tool_name and arguments.
+
+    Retained for checkpoint replay protection (``executed_call_hashes``) and legacy
+    approval verification. New approvals also store ``compute_argument_hash(arguments)``.
     """
     payload = json.dumps(
         {"tool_name": tool_name, "arguments": arguments},
