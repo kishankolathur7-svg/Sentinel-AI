@@ -3,7 +3,7 @@ from uuid import UUID, uuid4
 
 from app.auth.models import Role
 from app.schemas.audit import AuditEvent, Problem, ProblemKind
-from app.schemas.common import utc_now
+from app.schemas.audit_clock import next_audit_timestamp
 
 # The audit event of each kind of problem.
 PROBLEM_EVENTS: dict[ProblemKind, str] = {
@@ -33,7 +33,7 @@ def new_audit_event(
         event_type=event_type,
         details=details,
         trace_id=trace_id,
-        created_at=utc_now(),
+        created_at=next_audit_timestamp(),
         previous_hash=None,
         event_hash=None,
     )

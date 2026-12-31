@@ -1,7 +1,8 @@
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
-from app.schemas.common import Contract, UtcDatetime, utc_now
+from app.schemas.audit_clock import next_audit_timestamp
+from app.schemas.common import Contract, UtcDatetime
 from app.schemas.task import TaskStatus
 
 
@@ -104,7 +105,7 @@ def new_audit_event(
         event_type=event_type,
         details=details,
         trace_id=trace_id,
-        created_at=utc_now(),
+        created_at=next_audit_timestamp(),
         previous_hash=None,
         event_hash=None,
     )
