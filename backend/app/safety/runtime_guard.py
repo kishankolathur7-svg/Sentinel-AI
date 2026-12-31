@@ -89,9 +89,20 @@ class RuntimeGuard:
         )
         raise RuntimeSafetyError(message)
 
-    def _check_policy(self, call: ToolCall) -> PolicyDecision:
+    def _check_policy(
+        self,
+        call: ToolCall,
+        *,
+        workflow: str | None = None,
+    ) -> PolicyDecision:
         try:
-            decision = self.policy.check(call.model_copy(deep=True))
+            if call.tool_name == "task_processor":
+                decision = self.policy.check(
+                    call.model_copy(deep=True),
+                    workflow=workflow,
+                )
+            else:
+                decision = self.policy.check(call.model_copy(deep=True))
         except Exception:
             self._audit(
                 "safety.tool_blocked",
@@ -172,6 +183,8 @@ class RuntimeGuard:
         authorize_resources: Callable[[ToolCall], bool],
         approval_id: UUID | None = None,
         step_id: UUID | None = None,
+        workflow: str | None = None,
+        requires_approval: bool = False,
     ) -> dict[str, Any]:
         self.check_input()
 
@@ -211,7 +224,16 @@ class RuntimeGuard:
                 "Unsafe tool arguments",
             )
 
-        decision = self._check_policy(call)
+        if type(requires_approval) is not bool:
+            self._block_tool(
+                "invalid_approval_requirement",
+                "Invalid tool approval requirement",
+            )
+
+        decision = self._check_policy(
+            call,
+            workflow=workflow,
+        )
 
         try:
             approved_arguments = deepcopy(call.arguments)
@@ -251,7 +273,11 @@ class RuntimeGuard:
 
         self.check_input()
 
-        if decision.outcome is PolicyOutcome.NEEDS_APPROVAL or approval_id is not None:
+        if (
+            requires_approval
+            or decision.outcome is PolicyOutcome.NEEDS_APPROVAL
+            or approval_id is not None
+        ):
             if (
                 self.approval_repository is None
                 or not isinstance(approval_id, UUID)
