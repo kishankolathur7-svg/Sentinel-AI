@@ -8,9 +8,33 @@ from typing import Any, Protocol
 from uuid import UUID
 
 
+def _validate_json(value: Any, depth: int = 0) -> None:
+    if depth > 64:
+        raise ValueError("Arguments exceed nesting limit")
+
+    if value is None or type(value) in (str, bool, int, float):
+        return
+
+    if type(value) is list:
+        for item in value:
+            _validate_json(item, depth + 1)
+        return
+
+    if type(value) is dict:
+        for key, item in value.items():
+            if type(key) is not str:
+                raise ValueError("Argument keys must be strings")
+            _validate_json(item, depth + 1)
+        return
+
+    raise ValueError("Unsupported argument type")
+
+
 def canonical_argument_hash(arguments: dict[str, Any]) -> str:
     if not isinstance(arguments, dict):
         raise ValueError("Tool arguments must be an object")
+
+    _validate_json(arguments)
 
     encoded = json.dumps(
         arguments,
