@@ -10,6 +10,7 @@ from app.auth.models import CurrentUser
 from app.core.interfaces import PolicyDecision, PolicyOutcome, ToolCall
 from app.core.repositories import AuditRepository
 from app.evaluation.output_evaluator import SentinelOutputEvaluator
+from app.rag.safe_workflow import RAGSafetyError
 from app.safety.approval_security import canonical_argument_hash
 from app.safety.execution_approval import (
     ExecutionApproval,
@@ -324,6 +325,16 @@ class RuntimeGuard:
 
         try:
             output = executor(approved_arguments)
+        except RAGSafetyError:
+            self._audit(
+                "reliability.tool_failed",
+                {
+                    "stage": "execution",
+                    "error_code": "RAG_SAFETY_BLOCKED",
+                    "retryable": False,
+                },
+            )
+            raise RAGSafetyError() from None
         except Exception:
             self._audit(
                 "reliability.tool_failed",
