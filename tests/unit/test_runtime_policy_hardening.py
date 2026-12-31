@@ -611,3 +611,126 @@ def test_p4_runtime_consumption_audit_failure(guard, execution_approval):
         )
 
     executor.assert_not_called()
+
+
+def test_p4_registry_approval_cannot_be_bypassed(guard):
+    set_policy(guard, PolicyOutcome.ALLOW)
+    executor = Mock()
+
+    with pytest.raises(ApprovalRequiredError):
+        guard.execute_tool(
+            make_call(guard),
+            executor=executor,
+            authorize_resources=lambda call: True,
+            requires_approval=True,
+        )
+
+    executor.assert_not_called()
+
+
+def test_p4_registry_approval_accepts_valid_binding(guard, execution_approval):
+    set_policy(guard, PolicyOutcome.ALLOW)
+    approval = execution_approval
+    executor = Mock(return_value={"answer": "Report ready."})
+
+    guard.execute_tool(
+        make_call(guard),
+        executor=executor,
+        authorize_resources=lambda call: True,
+        requires_approval=True,
+        approval_id=approval.approval_id,
+        step_id=approval.step_id,
+    )
+
+    executor.assert_called_once()
+
+
+@pytest.mark.parametrize("value", [None, 0, 1, "true", "false"])
+def test_p4_invalid_approval_requirement_is_denied(guard, value):
+    set_policy(guard, PolicyOutcome.ALLOW)
+    executor = Mock()
+
+    with pytest.raises(RuntimeSafetyError):
+        guard.execute_tool(
+            make_call(guard),
+            executor=executor,
+            authorize_resources=lambda call: True,
+            requires_approval=value,
+        )
+
+    executor.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "tool_name",
+    [
+        "read_data",
+        "generate_report",
+        "document_validator",
+        "document_extractor",
+        "csv_analyzer",
+        "result_validator",
+        "report_generator",
+    ],
+)
+def test_p4_trusted_registered_tools(guard, tool_name):
+    call = make_call(guard).model_copy(update={"tool_name": tool_name})
+
+    decision = guard.policy.check(call)
+
+    assert decision.outcome is PolicyOutcome.ALLOW
+
+
+@pytest.mark.parametrize(
+    "workflow",
+    [
+        "document_qa",
+        "document_summarization",
+        "csv_analysis",
+        "report_generation",
+    ],
+)
+def test_p4_trusted_workflow_permissions(guard, workflow):
+    call = make_call(guard).model_copy(update={"tool_name": "task_processor"})
+
+    decision = guard.policy.check(call, workflow=workflow)
+
+    assert decision.outcome is PolicyOutcome.ALLOW
+
+
+@pytest.mark.parametrize(
+    "workflow",
+    [None, "", "unknown", "general_task"],
+)
+def test_p4_untrusted_workflows_are_denied(guard, workflow):
+    call = make_call(guard).model_copy(update={"tool_name": "task_processor"})
+
+    decision = guard.policy.check(call, workflow=workflow)
+
+    assert decision.outcome is PolicyOutcome.DENY
+
+
+def test_p4_arguments_cannot_select_trusted_workflow(guard):
+    call = make_call(guard).model_copy(
+        update={
+            "tool_name": "task_processor",
+            "arguments": {"workflow": "document_qa"},
+        }
+    )
+
+    assert guard.policy.check(call).outcome is PolicyOutcome.DENY
+
+
+def test_p4_mutable_legacy_registry_cannot_grant_permission(guard, monkeypatch):
+    from app.safety.permission_checker import Permission
+    from app.safety.policy_engine import TOOL_PERMISSIONS
+
+    monkeypatch.setitem(
+        TOOL_PERMISSIONS,
+        "unregistered_tool",
+        Permission.READ_DATA,
+    )
+
+    call = make_call(guard).model_copy(update={"tool_name": "unregistered_tool"})
+
+    assert guard.policy.check(call).outcome is PolicyOutcome.DENY

@@ -427,6 +427,7 @@ class SentinelAgentRunner:
                 "document_bytes": loaded_bytes,
                 "safety_pipeline": self._safety,
                 "workflow_processor": run_selected_workflow,
+                "workflow_name": workflow_name,
                 "result_text": workflow_result.summary if workflow_result is not None else "",
             }
 
@@ -927,9 +928,11 @@ class SentinelAgentRunner:
 
             start = time.perf_counter()
             output = runtime_guard.execute_tool(
-                call,
+                call.model_copy(update={"arguments": canonical_args}),
                 executor=guarded_executor,
                 authorize_resources=authorize_resources,
+                workflow=context.get("workflow_name"),
+                requires_approval=spec.requires_approval,
             )
             duration_ms = (time.perf_counter() - start) * 1000.0
             executed_hashes.add(input_hash)

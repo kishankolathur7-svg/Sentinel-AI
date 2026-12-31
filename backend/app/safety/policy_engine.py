@@ -5,6 +5,7 @@ from app.auth.models import Role
 from app.core.interfaces import PolicyDecision, PolicyOutcome, ToolCall
 
 from .permission_checker import Permission, check_permission
+from .trusted_tool_permissions import resolve_tool_permission
 
 
 @dataclass(frozen=True)
@@ -17,7 +18,8 @@ class ExecutionContext:
     task_owner_id: UUID
 
 
-# Provisional tool registry. Confirm with P5 before runtime integration.
+# Legacy compatibility registry.
+# Authorization uses the immutable trusted permission resolver.
 TOOL_PERMISSIONS = {
     "read_data": Permission.READ_DATA,
     "generate_report": Permission.GENERATE_REPORT,
@@ -30,7 +32,12 @@ class SentinelPolicyEngine:
     def __init__(self, context: ExecutionContext):
         self.context = context
 
-    def check(self, call: ToolCall) -> PolicyDecision:
+    def check(
+        self,
+        call: ToolCall,
+        *,
+        workflow: str | None = None,
+    ) -> PolicyDecision:
         if call.task_id != self.context.task_id:
             return PolicyDecision(
                 outcome=PolicyOutcome.DENY,
@@ -43,7 +50,10 @@ class SentinelPolicyEngine:
                 reason="Task ownership verification failed",
             )
 
-        permission = TOOL_PERMISSIONS.get(call.tool_name)
+        permission = resolve_tool_permission(
+            call.tool_name,
+            workflow=workflow,
+        )
 
         if permission is None:
             return PolicyDecision(
