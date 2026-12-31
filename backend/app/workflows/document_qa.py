@@ -6,6 +6,22 @@ from app.rag.safe_workflow import run_safe_rag_workflow
 from app.tools.builtins import extract_document_text
 from app.workflows.common import WorkflowContext, WorkflowResult
 
+DEFAULT_RETRIEVAL_LIMIT = 5
+
+
+class _CachedQueryEmbedder:
+    """Single-query memoizing wrapper so retrieval and run_safe_rag_workflow share 1 embedding."""
+
+    def __init__(self, embedder: Embedder, query: str, response: EmbeddingResponse) -> None:
+        self._embedder = embedder
+        self._query = query
+        self._response = response
+
+    def embed(self, text: str) -> EmbeddingResponse:
+        if text == self._query:
+            return self._response
+        return self._embedder.embed(text)
+
 
 class _CachedQueryEmbedder:
     """Single-query memoizing wrapper so retrieval and run_safe_rag_workflow share 1 embedding."""
@@ -98,7 +114,15 @@ def run_document_qa(context: WorkflowContext) -> WorkflowResult:
         elif document is not None:
             authorized_ids = {document.id}
         else:
-            raise ValueError("Authorized document IDs are required for safe RAG retrieval.")
+            raise ValueError(
+                "Trusted authorized_document_ids are required for protected RAG retrieval."
+            )
+
+        if not authorized_ids:
+            raise ValueError("No authorized document IDs provided for protected RAG retrieval.")
+
+        if context.audit_callback is None:
+            raise ValueError("A persistent audit_callback is required for protected RAG execution.")
 
         # Enforce strict authorization by restricting candidate chunks to authorized documents.
         scoped_candidates = [
@@ -107,17 +131,14 @@ def run_document_qa(context: WorkflowContext) -> WorkflowResult:
         if not scoped_candidates:
             raise ValueError("No authorized document chunks available for retrieval.")
 
-        def _audit(event_type: str, details: dict) -> None:
-            if context.audit_callback is not None:
-                context.audit_callback(event_type, details)
-
         rag_result = run_safe_rag_workflow(
             query=task.request,
             embedder=context.embedder,
             llm=context.llm,
             candidates=scoped_candidates,
             authorized_document_ids=authorized_ids,
-            audit=_audit,
+            audit=context.audit_callback,
+            limit=DEFAULT_RETRIEVAL_LIMIT,
         )
         sources = [
             {"document_id": str(src.document_id), "score": round(src.score, 4)}
