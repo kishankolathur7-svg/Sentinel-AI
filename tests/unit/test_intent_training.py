@@ -25,8 +25,11 @@ def test_split_is_the_same_every_time():
 
 def test_model_learns_from_examples():
     texts = ["summarize this file", "short summary please", "hello bro", "good morning bro"]
-    intents = ["summarize_document", "summarize_document", "other", "other"]
+    intents = ["document_summarization", "document_summarization", "general_task", "general_task"]
 
     model = build_model().fit(texts, intents)
 
-    assert list(model.predict(["summary of this file", "hello"])) == ["summarize_document", "other"]
+    assert list(model.predict(["summary of this file", "hello"])) == [
+        "document_summarization",
+        "general_task",
+    ]

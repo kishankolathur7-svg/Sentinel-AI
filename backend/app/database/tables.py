@@ -90,6 +90,9 @@ audit_events = Table(
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("previous_hash", Text, nullable=True),
     Column("event_hash", Text, nullable=True),
+    # The place in the hash chain (app/audit/hash_chain.py). Null for events from before the chain.
+    Column("sequence", BigInteger, nullable=True),
+    Index("uq_audit_events_sequence", "sequence", unique=True),
     Index("ix_audit_events_created_at_id", "created_at", "id"),
     Index("ix_audit_events_task_id_created_at", "task_id", "created_at"),
 )
@@ -136,7 +139,7 @@ admins, auditors = (
 )
 
 # P2 and P3: pieces of a document for search. The embedding is a plain list of numbers, because its
-# length depends on the model, which is not chosen yet. Then P3 can change it to a pgvector column.
+# length depends on the model. The search turns it into a pgvector `vector`.
 chunks = Table(
     "chunks",
     metadata,

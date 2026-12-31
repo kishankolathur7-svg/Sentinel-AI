@@ -218,7 +218,8 @@ Backend, in the main folder (on Windows use `.venv\Scripts\python` instead of `.
 ```
 
 The database tests are skipped unless `TEST_DATABASE_URL` is set. **They empty that database**, so
-they only accept one on your own computer. GitHub Actions always runs them.
+they only accept one on your own computer. It needs the pgvector extension, like the database in
+`docker-compose.yml`. GitHub Actions always runs them.
 
 Frontend, in the `frontend` folder:
 

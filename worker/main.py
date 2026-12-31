@@ -11,11 +11,27 @@ from threading import Event
 from app.agents.executor import AgentRunnerConfig, SentinelAgentRunner
 from app.core.config import Settings
 from app.core.mocks import MockPolicyEngine
+from app.data.chunk_retriever import ChunkRetriever
+from app.data.postgres_repositories import PostgresChunkRepository
 from app.database.engine import make_engine
+from app.nlp.intent_classifier import ModelUnavailableError, TrainedIntentClassifier
 from app.services.ai import make_ai
 from worker.config import WorkerConfig
 from worker.queue import PostgresCheckpointStore, PostgresJobQueue
 from worker.runner import AgentWorker
+
+logger = logging.getLogger("sentinel.worker")
+
+
+def load_intent_classifier() -> TrainedIntentClassifier | None:
+    """P3's trained model. Without it, the agent chooses workflows with its own rules."""
+    try:
+        classifier = TrainedIntentClassifier()
+    except ModelUnavailableError as exc:
+        logger.warning("Running without the intent model: %s", exc)
+        return None
+    logger.info("Intent model %s loaded.", classifier.version)
+    return classifier
 
 
 def create_worker(
@@ -40,8 +56,10 @@ def create_worker(
     runner = SentinelAgentRunner(
         # Fail-safe default: deny tool calls until P4's RuntimeGuard/PolicyEngine is attached.
         policy_engine=MockPolicyEngine(),
+        intent_classifier=load_intent_classifier(),
         llm=ai.llm,
         embedder=ai.embedder,
+        retriever=ChunkRetriever(ai.embedder, PostgresChunkRepository(engine)),
         checkpoint_store=checkpoint_store,
         config=AgentRunnerConfig(
             max_steps=config.max_steps,

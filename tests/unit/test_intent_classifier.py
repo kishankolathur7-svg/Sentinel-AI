@@ -2,13 +2,17 @@ import pytest
 
 from app.core.interfaces import IntentClassifier
 from app.ml.train import build_model, save_model
-from app.nlp.intent_classifier import ModelUnavailableError, TrainedIntentClassifier
+from app.nlp.intent_classifier import (
+    UNKNOWN_INTENT,
+    ModelUnavailableError,
+    TrainedIntentClassifier,
+)
 
 
 @pytest.fixture
 def classifier(tmp_path) -> IntentClassifier:
     texts = ["summarize this file", "short summary please", "hello bro", "good morning bro"]
-    intents = ["summarize_document", "summarize_document", "other", "other"]
+    intents = ["document_summarization", "document_summarization", "general_task", "general_task"]
     path = tmp_path / "models" / "intent.joblib"
     save_model(build_model().fit(texts, intents), "test-version", path)
     return TrainedIntentClassifier(path)
@@ -17,9 +21,20 @@ def classifier(tmp_path) -> IntentClassifier:
 def test_it_returns_a_real_prediction(classifier):
     prediction = classifier.classify("  SUMMARY of this   file")
 
-    assert prediction.intent == "summarize_document"
+    assert prediction.intent == "document_summarization"
     assert 0.5 < prediction.confidence <= 1
     assert prediction.is_mock is False
+
+
+def test_it_says_unknown_when_it_is_not_sure(tmp_path):
+    # Three intents without any word in common with the request: each gets about a third.
+    model = build_model().fit(["aaa", "bbb", "ccc"], ["one", "two", "three"])
+    save_model(model, "v", tmp_path / "m.joblib")
+
+    prediction = TrainedIntentClassifier(tmp_path / "m.joblib").classify("అమ్మకాలు")
+
+    assert prediction.intent == UNKNOWN_INTENT
+    assert prediction.confidence < 0.5
 
 
 def test_the_version_is_saved_with_the_model(classifier):

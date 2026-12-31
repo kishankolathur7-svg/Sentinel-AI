@@ -17,9 +17,33 @@ class AuditEvent(Contract):
     details: dict[str, Any]
     trace_id: str
     created_at: UtcDatetime
-    # Both stay null until P3 builds the hash chain.
+    # The repository fills in these three when it saves the event (see app/audit/hash_chain.py).
+    # They are null for events from before the hash chain.
     previous_hash: str | None
     event_hash: str | None
+    sequence: int | None = None
+
+
+class ChainProblem(Contract):
+    """The first place where the audit log is not what it was."""
+
+    kind: Literal["event_changed", "event_missing", "link_broken", "known_hash_missing"]
+    sequence: int | None
+    event_id: UUID | None
+
+
+class AuditCheck(Contract):
+    """Is the audit log still exactly as it was written?"""
+
+    ok: bool
+    # Events that were checked and are fine.
+    checked: int
+    # Events from before the hash chain. Nobody can check those.
+    unprotected: int
+    # Write these two down somewhere else, and send the hash as `known_hash` next time.
+    last_sequence: int
+    last_hash: str | None
+    problem: ChainProblem | None
 
 
 class BlockedRequests(Contract):
