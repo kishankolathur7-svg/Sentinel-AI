@@ -15,8 +15,8 @@ from app.auth.dependencies import User
 from app.core.audit import new_audit_event
 from app.core.errors import ApiError, not_found
 from app.core.repositories import ListPosition
-from app.schemas.common import utc_now
 from app.schemas.document import ContentType, Document, DocumentPage, DocumentStatus
+from app.schemas.document_clock import next_document_timestamp
 
 logger = logging.getLogger("sentinel")
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -50,7 +50,7 @@ def upload_document(
         sha256=hashlib.sha256(content).hexdigest(),
         status=DocumentStatus.UNREAD,
         error=None,
-        created_at=utc_now(),
+        created_at=next_document_timestamp(),
     )
     repos.files.save(document.id, content)
     repos.documents.add(document)
