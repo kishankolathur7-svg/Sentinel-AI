@@ -82,7 +82,12 @@ class PolicyDecision(Contract):
 
 
 class PolicyEngine(Protocol):
-    def check(self, call: ToolCall) -> PolicyDecision: ...
+    def check(
+        self,
+        call: ToolCall,
+        *,
+        workflow: str | None = None,
+    ) -> PolicyDecision: ...
 
 
 class EvaluationResult(Contract):

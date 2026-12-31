@@ -230,13 +230,10 @@ class RuntimeGuard:
                 "Invalid tool approval requirement",
             )
 
-        if call.tool_name == "task_processor":
-            decision = self._check_policy(
-                call,
-                workflow=workflow,
-            )
-        else:
-            decision = self._check_policy(call)
+        decision = self._check_policy(
+            call,
+            workflow=workflow,
+        )
 
         try:
             approved_arguments = deepcopy(call.arguments)
