@@ -971,6 +971,20 @@ class SentinelAgentRunner:
 
         resume_approval = None
 
+        # Guarded checkpoints must never fall back to legacy approval handling.
+        guarded_checkpoint = "execution_step_id" in pending or "workflow" in pending
+
+        if guarded_checkpoint and runtime_guard is None:
+            return self._fail(
+                task,
+                state,
+                audit,
+                code="RUNTIME_GUARD_REQUIRED",
+                message="RuntimeGuard is required to resume this approval.",
+                retryable=False,
+                workflow=state.workflow,
+            )
+
         if runtime_guard is not None:
             try:
                 step_id = UUID(pending["execution_step_id"])

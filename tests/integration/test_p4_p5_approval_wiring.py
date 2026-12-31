@@ -407,3 +407,37 @@ def test_changed_workflow_selection_blocks_resume(paused_execution):
     assert result["status"] == TaskStatus.FAILED.value
     assert result["error"]["code"] == "APPROVAL_MISMATCH"
     assert env["repository"].calls == []
+
+
+@pytest.mark.parametrize(
+    "missing_marker",
+    [None, "execution_step_id", "workflow"],
+)
+def test_guarded_checkpoint_cannot_resume_without_runtime_guard(
+    paused_execution,
+    missing_marker,
+):
+    env = paused_execution
+    checkpoint = deepcopy(env["checkpoint"])
+
+    if missing_marker is not None:
+        checkpoint["pending_approval"].pop(missing_marker)
+
+    runner = SentinelAgentRunner()
+
+    result = runner.resume(
+        env["task"],
+        env["doc"],
+        checkpoint,
+        env["approval"],
+        document_bytes=env["content"],
+        runtime_guard=None,
+        document_repository=env["documents"],
+    )
+
+    assert result["status"] == TaskStatus.FAILED.value
+    assert result["error"]["code"] == "RUNTIME_GUARD_REQUIRED"
+    assert result["tool_calls"] == []
+    assert env["repository"].calls == []
+    assert env["repository"].consumed == set()
+    assert consumed_events(env) == []
