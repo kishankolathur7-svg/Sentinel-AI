@@ -347,3 +347,267 @@ def test_approval_audit_failure_prevents_execution(guard):
         )
 
     executor.assert_not_called()
+
+
+@pytest.fixture
+def execution_approval(guard):
+    from app.safety.approval_security import canonical_argument_hash
+    from app.safety.execution_approval import ExecutionApproval
+
+    call = make_call(guard)
+    approval = ExecutionApproval(
+        approval_id=uuid4(),
+        actor_id=guard.user.id,
+        task_id=guard.task.id,
+        step_id=uuid4(),
+        tool_name=call.tool_name,
+        argument_hash=canonical_argument_hash(call.arguments),
+    )
+
+    consumed = set()
+
+    def consume(binding):
+        if binding != approval or binding.approval_id in consumed:
+            return False
+        consumed.add(binding.approval_id)
+        return True
+
+    guard.approval_repository = Mock(spec=["consume_authorized"])
+    guard.approval_repository.consume_authorized.side_effect = consume
+
+    set_policy(guard, PolicyOutcome.NEEDS_APPROVAL)
+
+    return approval
+
+
+def test_p4_runtime_valid_approval(guard, execution_approval):
+    approval = execution_approval
+    executor = Mock(return_value={"answer": "Revenue report ready."})
+
+    result = guard.execute_tool(
+        make_call(guard),
+        executor=executor,
+        authorize_resources=lambda call: True,
+        approval_id=approval.approval_id,
+        step_id=approval.step_id,
+    )
+
+    assert result == {"answer": "Revenue report ready."}
+    executor.assert_called_once_with({"query": "Revenue"})
+
+    guard.approval_repository.consume_authorized.assert_called_once_with(approval)
+
+    events = event_names(guard)
+    assert events.index("safety.tool_approval_consumed") < events.index("safety.tool_authorized")
+
+
+@pytest.mark.parametrize(
+    "missing",
+    ["approval_id", "step_id", "repository"],
+)
+def test_p4_runtime_missing_approval(guard, execution_approval, missing):
+    approval = execution_approval
+    executor = Mock()
+
+    kwargs = {
+        "approval_id": approval.approval_id,
+        "step_id": approval.step_id,
+    }
+
+    repository = guard.approval_repository
+
+    if missing == "repository":
+        guard.approval_repository = None
+    else:
+        kwargs[missing] = None
+
+    with pytest.raises(ApprovalRequiredError):
+        guard.execute_tool(
+            make_call(guard),
+            executor=executor,
+            authorize_resources=lambda call: True,
+            **kwargs,
+        )
+
+    executor.assert_not_called()
+    repository.consume_authorized.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "approval_id",
+        "step_id",
+        "actor_id",
+        "task_id",
+        "tool_name",
+        "argument_hash",
+    ],
+)
+def test_p4_runtime_approval_binding(guard, execution_approval, field):
+    from dataclasses import replace
+
+    approval = execution_approval
+    executor = Mock()
+
+    replacement = (
+        "different_tool"
+        if field == "tool_name"
+        else "0" * 64
+        if field == "argument_hash"
+        else uuid4()
+    )
+
+    expected = replace(approval, **{field: replacement})
+
+    guard.approval_repository.consume_authorized.side_effect = lambda binding: binding == expected
+
+    with pytest.raises(RuntimeSafetyError, match="invalid or already consumed"):
+        guard.execute_tool(
+            make_call(guard),
+            executor=executor,
+            authorize_resources=lambda call: True,
+            approval_id=approval.approval_id,
+            step_id=approval.step_id,
+        )
+
+    executor.assert_not_called()
+
+
+def test_p4_runtime_changed_arguments(guard, execution_approval):
+    approval = execution_approval
+    call = make_call(guard)
+    call.arguments["query"] = "Different revenue report"
+    executor = Mock()
+
+    with pytest.raises(RuntimeSafetyError):
+        guard.execute_tool(
+            call,
+            executor=executor,
+            authorize_resources=lambda call: True,
+            approval_id=approval.approval_id,
+            step_id=approval.step_id,
+        )
+
+    executor.assert_not_called()
+
+
+def test_p4_runtime_approval_replay(guard, execution_approval):
+    approval = execution_approval
+    executor = Mock(return_value={"answer": "Report ready."})
+
+    kwargs = {
+        "executor": executor,
+        "authorize_resources": lambda call: True,
+        "approval_id": approval.approval_id,
+        "step_id": approval.step_id,
+    }
+
+    guard.execute_tool(make_call(guard), **kwargs)
+
+    with pytest.raises(RuntimeSafetyError, match="already consumed"):
+        guard.execute_tool(make_call(guard), **kwargs)
+
+    executor.assert_called_once()
+
+
+def test_p4_runtime_repository_failure(guard, execution_approval):
+    approval = execution_approval
+    executor = Mock()
+
+    guard.approval_repository.consume_authorized.side_effect = RuntimeError(
+        "Internal database failure"
+    )
+
+    with pytest.raises(
+        RuntimeSafetyError,
+        match="Approval verification failed",
+    ) as error:
+        guard.execute_tool(
+            make_call(guard),
+            executor=executor,
+            authorize_resources=lambda call: True,
+            approval_id=approval.approval_id,
+            step_id=approval.step_id,
+        )
+
+    assert "Internal database failure" not in str(error.value)
+    executor.assert_not_called()
+
+
+@pytest.mark.parametrize("response", [False, None, 1, "true"])
+def test_p4_runtime_invalid_repository_response(guard, execution_approval, response):
+    approval = execution_approval
+    executor = Mock()
+
+    guard.approval_repository.consume_authorized.side_effect = None
+    guard.approval_repository.consume_authorized.return_value = response
+
+    with pytest.raises(RuntimeSafetyError):
+        guard.execute_tool(
+            make_call(guard),
+            executor=executor,
+            authorize_resources=lambda call: True,
+            approval_id=approval.approval_id,
+            step_id=approval.step_id,
+        )
+
+    executor.assert_not_called()
+
+
+def test_p4_runtime_resource_denial_before_consumption(guard, execution_approval):
+    approval = execution_approval
+    executor = Mock()
+
+    with pytest.raises(RuntimeSafetyError, match="Resource access denied"):
+        guard.execute_tool(
+            make_call(guard),
+            executor=executor,
+            authorize_resources=lambda call: False,
+            approval_id=approval.approval_id,
+            step_id=approval.step_id,
+        )
+
+    guard.approval_repository.consume_authorized.assert_not_called()
+    executor.assert_not_called()
+
+
+def test_p4_runtime_denied_policy_cannot_use_approval(guard, execution_approval):
+    approval = execution_approval
+    executor = Mock()
+
+    set_policy(guard, PolicyOutcome.DENY)
+
+    with pytest.raises(RuntimeSafetyError, match="Tool execution denied"):
+        guard.execute_tool(
+            make_call(guard),
+            executor=executor,
+            authorize_resources=lambda call: True,
+            approval_id=approval.approval_id,
+            step_id=approval.step_id,
+        )
+
+    guard.approval_repository.consume_authorized.assert_not_called()
+    executor.assert_not_called()
+
+
+def test_p4_runtime_consumption_audit_failure(guard, execution_approval):
+    approval = execution_approval
+    executor = Mock()
+
+    def persist(event):
+        if event.event_type == "safety.tool_approval_consumed":
+            raise RuntimeError("Audit unavailable")
+
+    guard.audit_repository.add.side_effect = persist
+
+    with pytest.raises(RuntimeError, match="Audit unavailable"):
+        guard.execute_tool(
+            make_call(guard),
+            executor=executor,
+            authorize_resources=lambda call: True,
+            approval_id=approval.approval_id,
+            step_id=approval.step_id,
+        )
+
+    executor.assert_not_called()
