@@ -116,59 +116,6 @@ def run_document_qa(context: WorkflowContext) -> WorkflowResult:
         if context.audit_callback is None:
             raise ValueError("A persistent audit_callback is required for protected RAG execution.")
 
-        scoped_candidates = [
-            (
-                RetrievedChunk(document_id=chunk.document_id, text=chunk.text, score=0.0),
-                chunk.embedding,
-            )
-            for chunk in stored_chunks
-            if chunk.document_id in authorized_ids
-        ]
-        if not scoped_candidates:
-            raise ValueError("No authorized document chunks available for retrieval.")
-
-        rag_result = run_safe_rag_workflow(
-            query=task.request,
-            embedder=_CachedQueryEmbedder(context.embedder, task.request, question_embedding),
-            llm=context.llm,
-            candidates=scoped_candidates,
-            authorized_document_ids=authorized_ids,
-            audit=_audit_persistent,
-        )
-        sources = [
-            {"document_id": str(src.document_id), "score": round(src.score, 4)}
-            for src in rag_result.sources
-        ]
-        return WorkflowResult(
-            workflow="document_qa",
-            intent="document_qa",
-            summary=rag_result.answer.text,
-            data={
-                "model": rag_result.answer.model,
-                "source_count": len(sources),
-                "protected_rag": True,
-            },
-            sources=sources,
-            is_mock=rag_result.answer.is_mock,
-        )
-
-    # Priority 2: Pre-loaded rag_candidates -> run_safe_rag_workflow().
-    if context.embedder is not None and context.llm is not None and context.rag_candidates:
-        if context.authorized_document_ids is not None:
-            authorized_ids = set(context.authorized_document_ids)
-        elif document is not None:
-            authorized_ids = {document.id}
-        else:
-            raise ValueError(
-                "Trusted authorized_document_ids are required for protected RAG retrieval."
-            )
-
-        if not authorized_ids:
-            raise ValueError("No authorized document IDs provided for protected RAG retrieval.")
-
-        if context.audit_callback is None:
-            raise ValueError("A persistent audit_callback is required for protected RAG execution.")
-
         # Enforce strict authorization by restricting candidate chunks to authorized documents.
         scoped_candidates = [
             pair for pair in context.rag_candidates if pair[0].document_id in authorized_ids
