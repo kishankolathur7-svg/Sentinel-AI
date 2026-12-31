@@ -28,6 +28,22 @@ def run_document_qa(context: WorkflowContext) -> WorkflowResult:
     task = context.task
     document = context.document
 
+    require_semantic_grounding = context.extra.get(
+        "require_semantic_grounding",
+        False,
+    )
+
+    require_safe_rag = context.extra.get(
+        "require_safe_rag",
+        False,
+    )
+
+    if type(require_semantic_grounding) is not bool or type(require_safe_rag) is not bool:
+        raise ValueError("Invalid protected RAG configuration.")
+
+    # Semantic verification always requires the protected RAG path.
+    require_safe_rag = require_safe_rag or require_semantic_grounding
+
     if document is not None and document.owner_id != task.owner_id:
         raise ValueError("Document does not belong to the task owner.")
 
@@ -81,6 +97,7 @@ def run_document_qa(context: WorkflowContext) -> WorkflowResult:
             authorized_document_ids=authorized_ids,
             audit=context.audit_callback,
             limit=DEFAULT_RETRIEVAL_LIMIT,
+            require_semantic_grounding=require_semantic_grounding,
         )
         sources = [
             {"document_id": str(src.document_id), "score": round(src.score, 4)}
@@ -94,6 +111,7 @@ def run_document_qa(context: WorkflowContext) -> WorkflowResult:
                 "model": rag_result.answer.model,
                 "source_count": len(sources),
                 "protected_rag": True,
+                "semantic_grounding_verified": require_semantic_grounding,
             },
             sources=sources,
             is_mock=rag_result.answer.is_mock,
@@ -131,6 +149,7 @@ def run_document_qa(context: WorkflowContext) -> WorkflowResult:
             authorized_document_ids=authorized_ids,
             audit=context.audit_callback,
             limit=DEFAULT_RETRIEVAL_LIMIT,
+            require_semantic_grounding=require_semantic_grounding,
         )
         sources = [
             {"document_id": str(src.document_id), "score": round(src.score, 4)}
@@ -145,6 +164,7 @@ def run_document_qa(context: WorkflowContext) -> WorkflowResult:
                 "model": rag_result.answer.model,
                 "source_count": len(sources),
                 "protected_rag": True,
+                "semantic_grounding_verified": require_semantic_grounding,
             },
             sources=sources,
             is_mock=rag_result.answer.is_mock,
@@ -153,7 +173,7 @@ def run_document_qa(context: WorkflowContext) -> WorkflowResult:
     # PENDING P3/P4 INTEGRATION: fallback paths below do NOT run run_safe_rag_workflow()
     # (no full grounding/context protection yet). Replace once P3 provides persistent
     # RetrievedChunk + embedding vectors compatible with run_safe_rag_workflow().
-    if context.extra.get("require_safe_rag"):
+    if require_safe_rag:
         raise ValueError(
             "Protected RAG requires authorized candidate chunks and embeddings "
             "for run_safe_rag_workflow()."
