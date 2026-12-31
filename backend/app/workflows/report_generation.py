@@ -29,11 +29,19 @@ def run_report_generation(context: WorkflowContext) -> WorkflowResult:
                 f"Dataset contains {stats['row_count']} rows and {stats['column_count']} columns."
             )
             findings.append(f"Detected {stats['missing_cells']} missing cells.")
-            for col, summary in stats["numeric_summary"].items():
+            if stats["invalid_cells"]:
                 findings.append(
-                    f"Column '{col}': mean={summary['mean']}, min={summary['min']}, "
-                    f"max={summary['max']}, sum={summary['sum']}."
+                    f"Detected {stats['invalid_cells']} cells with text in a column of numbers."
                 )
+            if stats["duplicate_rows"]:
+                findings.append(f"Detected {stats['duplicate_rows']} repeated rows.")
+            for col, summary in stats["numeric_summary"].items():
+                values = ", ".join(
+                    f"{name}={summary[name]:,}"
+                    for name in ("mean", "median", "std", "min", "max", "sum")
+                    if summary[name] is not None
+                )
+                findings.append(f"Column '{col}': {values}.")
         else:
             text = context.extracted_text
             if text is None and context.document_bytes is not None:

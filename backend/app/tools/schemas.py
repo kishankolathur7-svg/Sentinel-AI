@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import Field
 
+from app.data.csv_table import Operation
 from app.schemas.common import Contract
 
 
@@ -73,6 +74,10 @@ class DocumentExtractorOutput(Contract):
 class CsvAnalysisInput(Contract):
     document_id: UUID
     max_sample_rows: int = Field(default=5, ge=1, le=50)
+    # One extra calculation. `count` counts rows; all others need `value_column`.
+    operation: Operation | None = None
+    value_column: str | None = Field(default=None, min_length=1, max_length=200)
+    group_by: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 class CsvAnalysisOutput(Contract):
@@ -81,8 +86,16 @@ class CsvAnalysisOutput(Contract):
     column_count: int = Field(ge=0)
     columns: list[str]
     missing_cells: int = Field(ge=0)
-    numeric_summary: dict[str, dict[str, float]]
+    # Text in a column of numbers.
+    invalid_cells: int = Field(ge=0)
+    empty_rows: int = Field(ge=0)
+    uneven_rows: int = Field(ge=0)
+    duplicate_rows: int = Field(ge=0)
+    missing_by_column: dict[str, int]
+    # Null when there are too few numbers, or when P4 would take the number for a phone number.
+    numeric_summary: dict[str, dict[str, float | None]]
     sample_rows: list[dict[str, str]]
+    aggregation: dict[str, Any] | None
 
 
 class ReportGeneratorInput(Contract):

@@ -7,9 +7,10 @@ schemas, safety checks, and RAG extraction helpers.
 import csv
 import hashlib
 import io
-import math
 from typing import Any
 
+from app.data.csv_analysis import aggregate, profile
+from app.data.csv_table import read_table
 from app.reliability.exceptions import ToolExecutionError
 from app.safety.safety_pipeline import SafetyPipeline
 from app.schemas.document import ContentType, Document
@@ -77,59 +78,7 @@ def analyze_csv_content(
     max_sample_rows: int = 5,
 ) -> dict[str, Any]:
     """Compute deterministic schema, missing-value, and numeric summary stats for CSV bytes."""
-    try:
-        decoded = content.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise ValueError("CSV file must use UTF-8 encoding") from exc
-
-    if not decoded.strip():
-        raise ValueError("CSV file is empty")
-
-    reader = csv.DictReader(io.StringIO(decoded))
-    columns = [col.strip() for col in (reader.fieldnames or []) if col is not None]
-    if not columns:
-        raise ValueError("CSV file has no header row")
-
-    rows: list[dict[str, str]] = []
-    missing_cells = 0
-    numeric_values: dict[str, list[float]] = {col: [] for col in columns}
-
-    for raw_row in reader:
-        normalized: dict[str, str] = {}
-        for col in columns:
-            value = (raw_row.get(col) or "").strip()
-            normalized[col] = value
-            if value == "":
-                missing_cells += 1
-            else:
-                try:
-                    num = float(value.replace(",", ""))
-                    if math.isfinite(num):
-                        numeric_values[col].append(num)
-                except ValueError:
-                    pass
-        rows.append(normalized)
-
-    numeric_summary: dict[str, dict[str, float]] = {}
-    for col, values in numeric_values.items():
-        if values:
-            total = sum(values)
-            numeric_summary[col] = {
-                "count": float(len(values)),
-                "sum": round(total, 4),
-                "mean": round(total / len(values), 4),
-                "min": round(min(values), 4),
-                "max": round(max(values), 4),
-            }
-
-    return {
-        "row_count": len(rows),
-        "column_count": len(columns),
-        "columns": columns,
-        "missing_cells": missing_cells,
-        "numeric_summary": numeric_summary,
-        "sample_rows": rows[:max_sample_rows],
-    }
+    return profile(read_table(content), max_sample_rows=max_sample_rows)
 
 
 def _handle_validate_document(
@@ -211,8 +160,17 @@ def _handle_analyze_csv(
     if document_bytes is None:
         raise ToolExecutionError("CSV content bytes are required for analysis.")
 
-    stats = analyze_csv_content(document_bytes, max_sample_rows=payload.max_sample_rows)
-    return CsvAnalysisOutput(document_id=str(document.id), **stats)
+    try:
+        table = read_table(document_bytes)
+        result = (
+            aggregate(table, payload.operation, payload.value_column, payload.group_by)
+            if payload.operation is not None
+            else None
+        )
+    except ValueError as exc:
+        raise ToolExecutionError(str(exc)) from exc
+    stats = profile(table, max_sample_rows=payload.max_sample_rows)
+    return CsvAnalysisOutput(document_id=str(document.id), aggregation=result, **stats)
 
 
 def _handle_generate_report(
@@ -287,7 +245,10 @@ def build_default_registry(safety_pipeline: SafetyPipeline | None = None) -> Too
     registry.register(
         ToolSpec(
             name="csv_analyzer",
-            description="Compute schema, missing cell, and numeric summary stats for CSV files.",
+            description=(
+                "Compute schema, missing cell, and numeric summary stats for CSV files, and "
+                "optionally one calculation, for all rows or for every group."
+            ),
             input_schema=CsvAnalysisInput,
             output_schema=CsvAnalysisOutput,
             handler=_handle_analyze_csv,
