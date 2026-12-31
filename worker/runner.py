@@ -82,17 +82,24 @@ class AgentWorker:
         self,
         claimed: ClaimedJob,
         stop_event: threading.Event,
+        lost_event: threading.Event,
     ) -> threading.Thread:
-        """Renew a job's lease periodically while the task is actively running."""
+        """Renew a job's lease periodically while the task is actively running.
+
+        Sets ``lost_event`` when another worker has the job, so that this one can stop.
+        """
         interval = self._config.effective_heartbeat_interval_seconds
 
         def _beat() -> None:
             while not stop_event.wait(interval):
                 try:
-                    self._queue.heartbeat(
+                    if not self._queue.heartbeat(
                         claimed.job_id,
+                        attempt=claimed.attempts,
                         lease_seconds=self._config.lease_seconds,
-                    )
+                    ):
+                        lost_event.set()
+                        return
                 except Exception:
                     logger.warning(
                         "Failed to renew lease heartbeat for job=%s task=%s",
@@ -119,12 +126,15 @@ class AgentWorker:
             claimed.attempts,
         )
         heartbeat_stop = threading.Event()
-        heartbeat_thread = self._start_heartbeat(claimed, heartbeat_stop)
+        lost = threading.Event()
+        heartbeat_thread = self._start_heartbeat(claimed, heartbeat_stop, lost)
         try:
             outcome = self._runner.execute(
                 task,
                 claimed.document,
-                cancel_check=self._queue.is_cancel_requested,
+                cancel_check=lambda task_id: (
+                    lost.is_set() or self._queue.is_cancel_requested(task_id)
+                ),
             )
         except Exception:
             logger.exception("Unhandled worker error for task=%s trace=%s", task.id, task.trace_id)
@@ -136,23 +146,24 @@ class AgentWorker:
             )
             if claimed.attempts < self._config.max_attempts:
                 delay = self._config.retry_backoff_seconds * (2 ** (claimed.attempts - 1))
-                self._queue.retry_later(
+                saved = self._queue.retry_later(
                     claimed.job_id,
                     task.id,
+                    attempt=claimed.attempts,
                     delay_seconds=delay,
                     error=error_dict,
                 )
             else:
-                self._queue.complete(
+                saved = self._queue.complete(
                     claimed.job_id,
                     task.id,
+                    attempt=claimed.attempts,
                     status=TaskStatus.FAILED,
                     result=None,
                     error=error_dict,
                     is_mock=False,
                 )
-            with self._lock:
-                self._processed_count += 1
+            self._count(claimed, saved)
             return {
                 "task_id": str(task.id),
                 "trace_id": task.trace_id,
@@ -177,16 +188,18 @@ class AgentWorker:
         )
         if should_retry:
             delay = self._config.retry_backoff_seconds * (2 ** (claimed.attempts - 1))
-            self._queue.retry_later(
+            saved = self._queue.retry_later(
                 claimed.job_id,
                 task.id,
+                attempt=claimed.attempts,
                 delay_seconds=delay,
                 error=error,
             )
         else:
-            self._queue.complete(
+            saved = self._queue.complete(
                 claimed.job_id,
                 task.id,
+                attempt=claimed.attempts,
                 status=status,
                 result=outcome if status == TaskStatus.SUCCEEDED else None,
                 error=error,
@@ -194,9 +207,18 @@ class AgentWorker:
                 is_mock=bool(outcome.get("is_mock", True)),
             )
 
+        self._count(claimed, saved)
+        return outcome
+
+    def _count(self, claimed: ClaimedJob, saved: bool) -> None:
+        if not saved:
+            logger.warning(
+                "Outcome not saved, because job=%s task=%s is finished or has another worker.",
+                claimed.job_id,
+                claimed.task.id,
+            )
         with self._lock:
             self._processed_count += 1
-        return outcome
 
     def run_forever(self, *, max_iterations: int | None = None) -> int:
         """Continuously poll the queue until stopped or ``max_iterations`` completes."""

@@ -4,16 +4,18 @@ from __future__ import annotations  # because a method called `list` hides the t
 
 import time
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Lock
 from uuid import UUID
 
+from app.audit.hash_chain import START, ChainEnd, link_events
 from app.auth.models import Role
 from app.core.audit import PROBLEM_EVENTS, STOPPED_ANSWER, new_role_event, to_problem
 from app.core.repositories import IdempotencyConflictError, ListPosition, TaskSummary, as_uuid
 from app.rag.contracts import ChunkRecord, StoredChunk
+from app.rag.vector_basics import calculate_cosine_similarity
 from app.schemas.admin import LatestLogin, Person, WaitingRole
 from app.schemas.audit import AuditEvent, BlockedRequests, Problem, ProblemKind
 from app.schemas.document import Document, DocumentStatus
@@ -238,16 +240,51 @@ class InMemoryChunkRepository:
             if chunk.embedding_model == embedding_model
         ]
 
+    def search(
+        self,
+        owner_id: UUID,
+        embedding_model: str,
+        question: list[float],
+        *,
+        document_id: UUID | None,
+        limit: int,
+    ) -> list[StoredChunk]:
+        found = [
+            chunk
+            for chunk in self.list(owner_id, embedding_model, document_id=document_id)
+            if len(chunk.embedding) == len(question)
+        ]
+        found.sort(key=lambda chunk: _similarity(question, chunk.embedding), reverse=True)
+        return found[:limit]
+
+
+def _similarity(first: list[float], second: list[float]) -> float:
+    try:
+        return calculate_cosine_similarity(first, second)
+    except ValueError:  # a vector of only zeros is similar to nothing
+        return -2
+
 
 class InMemoryAuditRepository:
     def __init__(self) -> None:
         self._events: list[AuditEvent] = []
+        self._end: ChainEnd = START
+        self._lock = Lock()
 
     def add(self, event: AuditEvent) -> None:
-        self._events.append(event)
+        self.add_all([event])
 
     def add_all(self, events: Sequence[AuditEvent]) -> None:
-        self._events.extend(events)
+        with self._lock:
+            for event in link_events(events, self._end):
+                self._events.append(event)
+                self._end = ChainEnd(event.sequence, event.event_hash)
+
+    def read_chain(self) -> Iterator[AuditEvent]:
+        return iter(list(self._events))
+
+    def count_unprotected(self) -> int:
+        return 0
 
     def list_for_task(self, task_id: UUID) -> list[AuditEvent]:
         return [event for event in self._events if event.task_id == task_id]

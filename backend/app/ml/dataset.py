@@ -8,13 +8,13 @@ from typing import NamedTuple
 
 from app.nlp.preprocessing import normalize_text
 
-# Draft list: the team still has to agree on the final intents.
+# The names of the workflows of P5 (backend/app/workflows/selector.py).
 INTENTS = (
-    "summarize_document",
-    "ask_document",
-    "analyze_data",
-    "generate_report",
-    "other",
+    "document_summarization",
+    "document_qa",
+    "csv_analysis",
+    "report_generation",
+    "general_task",
 )
 COLUMNS = ["text", "intent"]
 

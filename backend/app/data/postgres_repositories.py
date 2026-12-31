@@ -2,14 +2,18 @@
 
 from __future__ import annotations  # because a method called `list` hides the type `list`
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    ARRAY,
     Connection,
     Engine,
+    Float,
+    Select,
     Table,
+    cast,
     delete,
     extract,
     func,
@@ -23,7 +27,9 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.types import UserDefinedType
 
+from app.audit.hash_chain import START, ChainEnd, link_events
 from app.auth.models import Role
 from app.core.audit import PROBLEM_EVENTS, STOPPED_ANSWER, new_role_event, to_problem
 from app.core.repositories import (
@@ -59,10 +65,28 @@ def _count_by(engine: Engine, value, *conditions) -> list[tuple]:
         return [(row[0], row[1]) for row in db.execute(query)]
 
 
+# Any fixed number works, as long as nothing else in this database uses it.
+_AUDIT_CHAIN_LOCK = 7_203_501
+_CHAIN_BATCH = 1000
+
+
 def _save_events(db: Connection, events: Sequence[AuditEvent]) -> None:
-    """The one place that writes audit events, always inside the transaction of the caller."""
-    if events:
-        db.execute(insert(audit_events), [event.model_dump() for event in events])
+    """The one place that writes audit events, always inside the transaction of the caller.
+
+    Call it last: until the transaction ends, every other writer of audit events waits. Otherwise
+    two events saved at the same moment would both follow the same event.
+    """
+    if not events:
+        return
+    db.execute(select(func.pg_advisory_xact_lock(_AUDIT_CHAIN_LOCK)))
+    last = db.execute(
+        select(audit_events.c.sequence, audit_events.c.event_hash)
+        .where(audit_events.c.sequence.is_not(None))
+        .order_by(audit_events.c.sequence.desc())
+        .limit(1)
+    ).one_or_none()
+    linked = link_events(events, ChainEnd(*last) if last else START)
+    db.execute(insert(audit_events), [event.model_dump() for event in linked])
 
 
 class PostgresDocumentRepository:
@@ -257,6 +281,15 @@ class PostgresTaskRepository:
         )
 
 
+class _Vector(UserDefinedType):
+    """The type of the pgvector extension."""
+
+    cache_ok = True
+
+    def get_col_spec(self) -> str:
+        return "vector"
+
+
 class PostgresChunkRepository:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
@@ -278,22 +311,55 @@ class PostgresChunkRepository:
     def list(
         self, owner_id: UUID, embedding_model: str, *, document_id: UUID | None
     ) -> list[StoredChunk]:
+        query = _select_chunks(owner_id, embedding_model, document_id)
+        return self._read(query.order_by(chunks.c.document_id, chunks.c.ordinal))
+
+    def search(
+        self,
+        owner_id: UUID,
+        embedding_model: str,
+        question: list[float],
+        *,
+        document_id: UUID | None,
+        limit: int,
+    ) -> list[StoredChunk]:
+        # First only the pieces of this owner. Otherwise the database would unpack the embeddings of
+        # everyone to check their length.
+        mine = _select_chunks(owner_id, embedding_model, document_id)
+        mine = mine.cte("mine").prefix_with("MATERIALIZED")
+        # <=> is the cosine distance of pgvector: 0 for the same direction, 2 for the opposite.
+        # It looks at every piece of this owner, so it always finds the best ones.
+        asked = cast(cast(question, ARRAY(Float)), _Vector)
+        distance = cast(mine.c.embedding, _Vector).op("<=>", return_type=Float)(asked)
         query = (
-            select(
-                chunks.c.document_id,
-                chunks.c.ordinal,
-                chunks.c.text,
-                chunks.c.embedding,
-                chunks.c.embedding_model,
-            )
-            .join(documents, documents.c.id == chunks.c.document_id)
-            .where(documents.c.owner_id == owner_id, chunks.c.embedding_model == embedding_model)
-            .order_by(chunks.c.document_id, chunks.c.ordinal)
+            select(mine)
+            .where(func.cardinality(mine.c.embedding) == len(question))
+            .order_by(distance, mine.c.document_id, mine.c.ordinal)
+            .limit(limit)
         )
-        if document_id is not None:
-            query = query.where(chunks.c.document_id == document_id)
+        return self._read(query)
+
+    def _read(self, query: Select) -> list[StoredChunk]:
         with self._engine.connect() as db:
             return [StoredChunk(**row) for row in db.execute(query).mappings()]
+
+
+def _select_chunks(owner_id: UUID, embedding_model: str, document_id: UUID | None) -> Select:
+    """The one place that decides whose pieces can be read."""
+    query = (
+        select(
+            chunks.c.document_id,
+            chunks.c.ordinal,
+            chunks.c.text,
+            chunks.c.embedding,
+            chunks.c.embedding_model,
+        )
+        .join(documents, documents.c.id == chunks.c.document_id)
+        .where(documents.c.owner_id == owner_id, chunks.c.embedding_model == embedding_model)
+    )
+    if document_id is not None:
+        query = query.where(chunks.c.document_id == document_id)
+    return query
 
 
 class PostgresAuditRepository:
@@ -345,6 +411,28 @@ class PostgresAuditRepository:
         query = query.order_by(events.created_at.desc(), events.id.desc()).limit(limit)
         with self._engine.connect() as db:
             return [AuditEvent(**row) for row in db.execute(query).mappings()]
+
+    def read_chain(self) -> Iterator[AuditEvent]:
+        last = 0
+        while True:
+            query = (
+                select(audit_events)
+                .where(audit_events.c.sequence > last)
+                .order_by(audit_events.c.sequence)
+                .limit(_CHAIN_BATCH)
+            )
+            with self._engine.connect() as db:
+                rows = db.execute(query).mappings().all()
+            for row in rows:
+                yield AuditEvent(**row)
+            if len(rows) < _CHAIN_BATCH:
+                return
+            last = rows[-1]["sequence"]
+
+    def count_unprotected(self) -> int:
+        query = select(func.count()).where(audit_events.c.sequence.is_(None))
+        with self._engine.connect() as db:
+            return db.scalar(query)
 
     def count_blocked_requests(self, since: datetime) -> list[BlockedRequests]:
         events = audit_events.c

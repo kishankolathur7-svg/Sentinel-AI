@@ -44,6 +44,7 @@ person. Only admins see the list of accounts and change roles.
 | `GET /me/counts` | 200 `MyCounts` | How many of your own tasks and files have each status, for the menu. |
 | `GET /audit/events` | 200 `AuditEventPage` | Everyone's audit events, newest first. Auditors and admins only. |
 | `GET /audit/export` | 200 CSV file | The same events and options as `/audit/events`, without paging. Auditors and admins only. |
+| `GET /audit/verify` | 200 `AuditCheck` | Was any audit event changed, removed or moved? Option: `known_hash`. Auditors and admins only. |
 | `GET /audit/overview` | 200 `AuditOverview` | Counts for the auditor dashboard. Needs `from`. Auditors and admins only. |
 | `GET /audit/problems` | 200, list of `Problem` | What was stopped or failed, newest first. Needs `from`. Options: `kind` (`request`, `answer` or `task`), `limit`. Auditors and admins only. |
 | `GET /admin/overview` | 200 `AdminOverview` | Counts and setup for the admin dashboard. Needs `from`. Admins only. |
@@ -182,6 +183,30 @@ person has no account yet. The email is left out, because events can never be de
 
 Different from the handbook, to be agreed with P3: there is no `status` option because `AuditEvent`
 has no status yet, and the handbook calls the upload event `document.ingested`.
+
+`GET /audit/verify` checks the hash chain of the log. `problem` is null, or shows the first place that
+is wrong:
+
+```json
+{
+  "ok": false,
+  "checked": 2,
+  "unprotected": 0,
+  "last_sequence": 2,
+  "last_hash": "9f2c...",
+  "problem": {"kind": "event_changed", "sequence": 3, "event_id": "0b9f6c1e-58c3-4e7e-9d0b-0f3a0c0f9a11"}
+}
+```
+
+| `kind` | Meaning |
+|---|---|
+| `event_changed` | The data of this event is not what was saved |
+| `event_missing` | The event with this number is gone |
+| `link_broken` | The event before this one was replaced |
+| `known_hash_missing` | The `known_hash` is not in the log: the newest events were removed, or all were replaced |
+
+`unprotected` counts events from before the hash chain. Keep `last_hash` outside the database and send
+it as `known_hash` the next time.
 
 In the CSV export, a value that starts with `=`, `+`, `-` or `@` gets a `'` in front, so Excel does
 not run it as a formula.

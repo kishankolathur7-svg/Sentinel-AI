@@ -164,9 +164,9 @@ def test_worker_renews_lease_heartbeat_during_execution():
     heartbeats: list = []
 
     class TrackingQueue(InMemoryJobQueue):
-        def heartbeat(self, job_id, *, lease_seconds):
+        def heartbeat(self, job_id, **options):
             heartbeats.append(job_id)
-            super().heartbeat(job_id, lease_seconds=lease_seconds)
+            return super().heartbeat(job_id, **options)
 
     class SlowRunner:
         def execute(self, task, document, cancel_check=None):

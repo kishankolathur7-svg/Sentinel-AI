@@ -16,7 +16,7 @@
 - `builtins.py`: Built-in safe tools with no network side effects:
   - `document_validator`
   - `document_extractor` (reuses `app.rag.extraction`)
-  - `csv_analyzer`
+  - `csv_analyzer` (P3's `app.data.csv_analysis`; `operation`, `value_column` and `group_by` ask for one calculation)
   - `report_generator`
   - `task_processor`
   - `result_validator` (reuses `SafetyPipeline.check_output`)
