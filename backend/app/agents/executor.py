@@ -34,6 +34,7 @@ from app.core.interfaces import (
 )
 from app.core.mocks import MockPolicyEngine
 from app.core.repositories import AuditRepository, ChunkRepository, DocumentRepository, FileStorage
+from app.rag.safe_workflow import RAGSafetyError
 from app.reliability.exceptions import (
     OperationTimeoutError,
     RetryExhaustedError,
@@ -439,6 +440,14 @@ class SentinelAgentRunner:
                     details=details,
                 ),
                 safety_pipeline=self._safety,
+                extra={
+                    "require_safe_rag": (
+                        runtime_guard is not None or self._config.require_runtime_guard
+                    ),
+                    "require_semantic_grounding": (
+                        runtime_guard is not None or self._config.require_runtime_guard
+                    ),
+                },
             )
             handler = _WORKFLOW_HANDLERS.get(workflow_name, run_general_task)
             try:
@@ -678,6 +687,18 @@ class SentinelAgentRunner:
                     code=exc.code,
                     message=exc.message,
                     retryable=exc.retryable,
+                    workflow=workflow_name,
+                    plan=plan,
+                    tool_records=tool_records,
+                )
+            except RAGSafetyError:
+                return self._fail(
+                    task,
+                    agent_state,
+                    audit,
+                    code=RAGSafetyError.error_code,
+                    message=RAGSafetyError.default_message,
+                    retryable=False,
                     workflow=workflow_name,
                     plan=plan,
                     tool_records=tool_records,
